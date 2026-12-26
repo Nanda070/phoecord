@@ -441,7 +441,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "phone-beta",
           q: "Is PhoeCord for Android finished?",
-          a: "Android support is in beta. It needs Phoenix, and so Nitro for now. Installed beside the normal Discord nothing is removed; the other ways remove Discord from the phone first. Much of PhoeCord on a computer is not there yet. Where it was checked is in [the guide](/guides/phoecord-android).",
+          a: "Android support is in beta. It runs in Phoenix. Since 1.6.3 PhoeCord starts Phoenix by itself, without Nitro. Installed beside the normal Discord nothing is removed; the other ways remove Discord from the phone first. Much of PhoeCord on a computer is not there yet. Where it was checked is in [the guide](/guides/phoecord-android).",
         },
         {
           id: "phone-no-pc",
@@ -451,12 +451,12 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "phone-phoenix",
           q: "Does PhoeCord need Discord Phoenix on the phone too?",
-          a: "Yes, it works only inside Phoenix, and for now Phoenix on a phone needs an account with Nitro. Look for a **Phoenix** page in the settings of Discord on the phone and press **Switch to Phoenix**. If there is no such page, Phoenix does not start or your account has no Nitro, do not [install it](/guides/phoecord-android) yet: you would have to sign in again, and nothing of PhoeCord would show.",
+          a: "Yes, it works only inside Phoenix. Since 1.6.3 PhoeCord starts Phoenix by itself, without Nitro. It was seen in an emulator with Discord 359.24, before signing in; an account without Nitro has not been tried yet. If the old Discord opens, look for **Settings → Phoenix** and press **Switch to Phoenix**; that page needs Nitro. More in [the guide](/guides/phoecord-android).",
         },
         {
           id: "phone-nitro",
           q: "I installed it and see nothing of PhoeCord. Do I need Nitro?",
-          a: "For now, yes. PhoeCord works only in Phoenix, Discord's new client. I have seen Phoenix start on an account with Nitro, and it did not start on an account without it. You are then in the old Discord, where PhoeCord does not show. With Nitro, open **Settings → Phoenix** and press **Switch to Phoenix**. I am working on Phoenix without Nitro, there is no date yet. To go back, see [Discord without PhoeCord](/guides/phoecord-android).",
+          a: "Not since 1.6.3: PhoeCord starts Phoenix by itself, on the Discord versions it knows (359.24 so far). If you see nothing of it, the old Discord is open. Install again with the newest PhoeCord. If the old Discord opens, look for **Settings → Phoenix** and press **Switch to Phoenix**; that page needs Nitro. To go back, see [Discord without PhoeCord](/guides/phoecord-android).",
         },
         {
           id: "phone-gone",
@@ -920,7 +920,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "phone-beta",
           q: "PhoeCord для Android уже готов?",
-          a: "Поддержка Android в бете. Нужен Phoenix, а значит пока и Nitro. При установке рядом с обычным Discord ничего не удаляется, остальные способы сначала удаляют Discord с телефона. Многого из того, что есть на компьютере, пока нет. Где это проверено, написано в [инструкции](/ru/guides/phoecord-android).",
+          a: "Поддержка Android в бете. Работает в Phoenix. С версии 1.6.3 PhoeCord сам запускает Phoenix, Nitro не нужен. При установке рядом с обычным Discord ничего не удаляется, остальные способы сначала удаляют Discord с телефона. Многого из того, что есть на компьютере, пока нет. Где это проверено, написано в [инструкции](/ru/guides/phoecord-android).",
         },
         {
           id: "phone-no-pc",
@@ -930,12 +930,12 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "phone-phoenix",
           q: "На телефоне тоже нужен Discord Phoenix?",
-          a: "Да, PhoeCord работает только в Phoenix, а Phoenix на телефоне пока требует аккаунт с Nitro. Найдите в настройках Discord на телефоне страницу **Phoenix** и нажмите **Switch to Phoenix**. Если такой страницы нет, Phoenix не запускается или у аккаунта нет Nitro, пока не [устанавливайте](/ru/guides/phoecord-android): пришлось бы входить заново, а PhoeCord всё равно не будет виден.",
+          a: "Да, PhoeCord работает только в Phoenix. С версии 1.6.3 PhoeCord сам запускает Phoenix, Nitro не нужен. Это проверено в эмуляторе с Discord 359.24, до входа в аккаунт. С аккаунтом без Nitro ещё не пробовали. Если открылся старый Discord, найдите **Настройки → Phoenix** и нажмите **Switch to Phoenix**: этой странице нужен Nitro. Подробнее в [инструкции](/ru/guides/phoecord-android).",
         },
         {
           id: "phone-nitro",
           q: "Я установил PhoeCord, но его нигде не видно. Нужен ли Nitro?",
-          a: "Пока что да. PhoeCord работает только в Phoenix, новом клиенте Discord. На аккаунте с Nitro Phoenix запускался, а на аккаунте без Nitro не запустился. Тогда открывается старый Discord, и PhoeCord в нём не виден. Если Nitro есть, откройте **Настройки → Phoenix** и нажмите **Switch to Phoenix**. Я работаю над тем, чтобы Phoenix работал без Nitro, срока пока нет. Как вернуть всё назад: [Discord без PhoeCord](/ru/guides/phoecord-android).",
+          a: "С версии 1.6.3 нет: PhoeCord сам запускает Phoenix на тех версиях Discord, которые он знает (пока 359.24). Если его не видно, открыт старый Discord. Установите заново самую новую версию PhoeCord. Если открылся старый Discord, найдите **Настройки → Phoenix** и нажмите **Switch to Phoenix**: этой странице нужен Nitro. Как вернуть всё назад: [Discord без PhoeCord](/ru/guides/phoecord-android).",
         },
         {
           id: "phone-gone",
@@ -1399,7 +1399,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "phone-beta",
           q: "Android için PhoeCord hazır mı?",
-          a: "Android desteği beta aşamasında. Phoenix gerekiyor, yani şimdilik Nitro da. Normal Discord'un yanına kurulunca hiçbir şey silinmez, diğer yollar önce Discord'u telefondan kaldırır. Bilgisayardaki PhoeCord'un çoğu henüz yok. Nerede denendiği [rehberde](/tr/guides/phoecord-android) yazıyor.",
+          a: "Android desteği beta aşamasında. Phoenix'te çalışır. 1.6.3'ten beri PhoeCord Phoenix'i kendisi başlatır, Nitro gerekmez. Normal Discord'un yanına kurulunca hiçbir şey silinmez, diğer yollar önce Discord'u telefondan kaldırır. Bilgisayardaki PhoeCord'un çoğu henüz yok. Nerede denendiği [rehberde](/tr/guides/phoecord-android) yazıyor.",
         },
         {
           id: "phone-no-pc",
@@ -1409,12 +1409,12 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "phone-phoenix",
           q: "Telefonda da Discord Phoenix gerekli mi?",
-          a: "Evet, PhoeCord yalnızca Phoenix içinde çalışır ve telefonda Phoenix için şimdilik Nitro'lu bir hesap gerekiyor. Telefondaki Discord'un ayarlarında **Phoenix** sayfasını bul ve **Switch to Phoenix** düğmesine bas. Böyle bir sayfa yoksa, Phoenix açılmıyorsa ya da hesabında Nitro yoksa henüz [kurma](/tr/guides/phoecord-android): yeniden giriş yapman gerekir ve PhoeCord yine de görünmez.",
+          a: "Evet, PhoeCord yalnızca Phoenix içinde çalışır. 1.6.3'ten beri PhoeCord Phoenix'i kendisi başlatır, Nitro gerekmez. Bu, Discord 359.24 ile bir emülatörde, giriş yapmadan önce görüldü. Nitro'suz bir hesapla henüz denenmedi. Eski Discord açılırsa **Ayarlar → Phoenix** sayfasını bul ve **Switch to Phoenix** düğmesine bas; bu sayfa Nitro ister. Ayrıntılar [rehberde](/tr/guides/phoecord-android).",
         },
         {
           id: "phone-nitro",
           q: "Kurdum ama PhoeCord'dan hiçbir şey görmüyorum. Nitro gerekli mi?",
-          a: "Şimdilik evet. PhoeCord yalnızca Discord'un yeni istemcisi Phoenix içinde çalışır. Phoenix'in Nitro'lu bir hesapta açıldığını gördüm, Nitro'su olmayan bir hesapta ise açılmadı. O zaman eski Discord açılır ve PhoeCord orada görünmez. Nitro'n varsa **Ayarlar → Phoenix** sayfasını aç ve **Switch to Phoenix** düğmesine bas. Phoenix'in Nitro olmadan çalışması üzerinde çalışıyorum, henüz bir tarih yok. Geri dönmek için: [PhoeCord'suz Discord](/tr/guides/phoecord-android).",
+          a: "1.6.3'ten beri hayır: PhoeCord, tanıdığı Discord sürümlerinde (şimdilik 359.24) Phoenix'i kendisi başlatır. Hiçbir şey görmüyorsan eski Discord açıktır. En yeni PhoeCord ile yeniden kur. Eski Discord açılırsa **Ayarlar → Phoenix** sayfasını bul ve **Switch to Phoenix** düğmesine bas; bu sayfa Nitro ister. Geri dönmek için: [PhoeCord'suz Discord](/tr/guides/phoecord-android).",
         },
         {
           id: "phone-gone",

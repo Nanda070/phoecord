@@ -26,9 +26,9 @@ export const PAGE: TPage = {
           "**Android desteği beta aşamasında.** Bilgisayardaki PhoeCord'un çoğu burada yok. Yalnızca İngilizce Discord ile denendi.",
         ] },
         { note: [
-          "PhoeCord works only in Phoenix, Discord's new client, and for now Phoenix on a phone needs an account with Nitro. Check this [before you install](/guides/phoecord-android). I am working on Phoenix without Nitro, there is no date yet.",
-          "PhoeCord работает только в Phoenix, новом клиенте Discord, а Phoenix на телефоне пока требует аккаунт с Nitro. Проверьте это [до установки](/ru/guides/phoecord-android). Я работаю над тем, чтобы Phoenix работал без Nitro, срока пока нет.",
-          "PhoeCord yalnızca Discord'un yeni istemcisi Phoenix içinde çalışır ve telefonda Phoenix için şimdilik Nitro'lu bir hesap gerekiyor. Bunu [kurmadan önce](/guides/phoecord-android) kontrol et. Phoenix'in Nitro olmadan çalışması üzerinde çalışıyorum, henüz bir tarih yok.",
+          "PhoeCord works only in Phoenix, Discord's new client. Since 1.6.3 PhoeCord starts Phoenix by itself, without Nitro. Which Discord versions it knows is in [the guide](/guides/phoecord-android).",
+          "PhoeCord работает только в Phoenix, новом клиенте Discord. С версии 1.6.3 PhoeCord сам запускает Phoenix, Nitro не нужен. Какие версии Discord он знает, написано в [инструкции](/ru/guides/phoecord-android).",
+          "PhoeCord yalnızca Discord'un yeni istemcisi Phoenix içinde çalışır. 1.6.3'ten beri PhoeCord Phoenix'i kendisi başlatır, Nitro gerekmez. Hangi Discord sürümlerini tanıdığı [rehberde](/tr/guides/phoecord-android) yazıyor.",
         ] },
         { p: [
           "First install PhoeCord, on the phone itself or from a computer: [the guide](/guides/phoecord-android). Then open Discord's settings on the phone. **PhoeCord** is a row at the top, under the search box.",

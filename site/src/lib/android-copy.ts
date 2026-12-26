@@ -7,7 +7,7 @@ const en = {
   lead: "This page puts PhoeCord into Discord right here in your browser and gives you one APK to install. Nothing is uploaded.",
   beta: {
     title: "This is a beta",
-    text: "Some things do not work yet, and not all plugins are there. PhoeCord works only in Discord's new client, Phoenix, and for now Phoenix on a phone needs an account with Nitro. Without it you get the normal Discord and see nothing of PhoeCord.",
+    text: "Some things do not work yet, and not all plugins are there. PhoeCord works only in Discord's new client, Phoenix. The APK made here starts Phoenix by itself, without Nitro, on the Discord versions it knows (359.24 so far). If the old Discord opens instead, you see nothing of PhoeCord.",
     needs: "You need Android 9 or later on a 64-bit ARM phone (almost every phone since 2018) and about 1 GB of free space.",
   },
   way: {
@@ -55,7 +55,7 @@ const en = {
     harmful: "The browser may say \"File might be harmful\". It asks this about any app from outside the Play Store. To go on, press \"Download anyway\".",
     allow: "Android says that the phone \"isn't allowed to install unknown apps from this source\". It says this about any app from outside the Play Store. To go on, press \"Settings\", turn on \"Allow from this source\" and go back. You can turn it off again afterwards.",
     protect: "Play Protect may warn that it does not know the app, or offer to scan it. That is expected: the APK was signed on your phone, not by Discord. Choose to install it anyway if you want to go on.",
-    signIn: "Open it and sign in. Then go to Settings, Phoenix, and press \"Switch to Phoenix\".",
+    signIn: "Open it and sign in. If the old Discord opens, go to Settings, Phoenix, and press \"Switch to Phoenix\".",
   },
   key: {
     title: "Your signing key",
@@ -110,7 +110,7 @@ const ru: typeof en = {
   lead: "Эта страница добавляет PhoeCord в Discord прямо у вас в браузере и отдаёт один APK для установки. Никуда ничего не загружается.",
   beta: {
     title: "Это бета",
-    text: "Кое-что ещё не работает, и плагины есть не все. PhoeCord работает только в новом клиенте Discord, Phoenix, а Phoenix на телефоне пока требует аккаунт с Nitro. Без него откроется обычный Discord, и PhoeCord в нём не будет виден.",
+    text: "Кое-что ещё не работает, и плагины есть не все. PhoeCord работает только в новом клиенте Discord, Phoenix. Собранный здесь APK сам запускает Phoenix, без Nitro, на тех версиях Discord, которые он знает (пока 359.24). Если вместо него откроется старый Discord, PhoeCord в нём не будет виден.",
     needs: "Нужны Android 9 или новее, телефон с 64-битным ARM (почти любой с 2018 года) и примерно 1 ГБ свободного места.",
   },
   way: {
@@ -158,7 +158,7 @@ const ru: typeof en = {
     harmful: "Браузер может написать «Файл может быть опасным». Он спрашивает так о любом приложении не из Play Маркета. Чтобы продолжить, нажмите «Все равно скачать».",
     allow: "Android напишет, что телефон «блокирует установку неизвестных приложений из этого источника». Так он говорит о любом приложении не из Play Маркета. Чтобы продолжить, нажмите «Настройки», включите «Разрешить установку из этого источника» и вернитесь назад. Потом это можно снова выключить.",
     protect: "Play Защита может предупредить, что не знает это приложение, или предложить его проверить. Так и должно быть: APK подписан на вашем телефоне, а не в Discord. Если хотите продолжить, выберите установку.",
-    signIn: "Откройте приложение и войдите. Затем зайдите в Настройки, Phoenix и нажмите «Switch to Phoenix».",
+    signIn: "Откройте приложение и войдите. Если открылся старый Discord, зайдите в Настройки, Phoenix и нажмите «Switch to Phoenix».",
   },
   key: {
     title: "Ваш ключ подписи",
@@ -213,7 +213,7 @@ const tr: typeof en = {
   lead: "Bu sayfa PhoeCord'u Discord'a doğrudan tarayıcında ekler ve sana kurman için tek bir APK verir. Hiçbir şey hiçbir yere yüklenmez.",
   beta: {
     title: "Bu bir beta",
-    text: "Bazı şeyler henüz çalışmıyor ve eklentilerin hepsi yok. PhoeCord yalnızca Discord'un yeni istemcisi Phoenix'te çalışır, telefonda Phoenix ise şimdilik Nitro'lu bir hesap ister. Nitro yoksa normal Discord açılır ve PhoeCord'dan hiçbir şey görmezsin.",
+    text: "Bazı şeyler henüz çalışmıyor ve eklentilerin hepsi yok. PhoeCord yalnızca Discord'un yeni istemcisi Phoenix'te çalışır. Burada hazırlanan APK, tanıdığı Discord sürümlerinde (şimdilik 359.24) Phoenix'i Nitro olmadan kendisi başlatır. Bunun yerine eski Discord açılırsa PhoeCord'dan hiçbir şey görmezsin.",
     needs: "Android 9 veya daha yenisi, 64 bit ARM bir telefon (2018'den beri neredeyse hepsi) ve yaklaşık 1 GB boş alan gerekir.",
   },
   way: {
@@ -261,7 +261,7 @@ const tr: typeof en = {
     harmful: "Tarayıcı \"Dosya zararlı olabilir\" diyebilir. Play Store dışından gelen her uygulama için bunu sorar. Devam etmek için \"Yine de indir\" düğmesine bas.",
     allow: "Android, telefonunun \"bu kaynaktan bilinmeyen uygulamalar yüklemesine\" izin verilmediğini söyler. Play Store dışından gelen her uygulama için bunu söyler. Devam etmek için \"Ayarlar\" düğmesine bas, \"Bu kaynaktan izin ver\" seçeneğini aç ve geri dön. Sonra yeniden kapatabilirsin.",
     protect: "Play Protect uygulamayı tanımadığını söyleyebilir veya taramayı önerebilir. Bu beklenen bir şey: APK'yı Discord değil, senin telefonun imzaladı. Devam etmek istiyorsan yine de yüklemeyi seç.",
-    signIn: "Uygulamayı aç ve giriş yap. Sonra Ayarlar, Phoenix sayfasına git ve \"Switch to Phoenix\" düğmesine bas.",
+    signIn: "Uygulamayı aç ve giriş yap. Eski Discord açılırsa Ayarlar, Phoenix sayfasına git ve \"Switch to Phoenix\" düğmesine bas.",
   },
   key: {
     title: "İmza anahtarın",

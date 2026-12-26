@@ -147,7 +147,7 @@ const en = {
     },
     android: {
       title: "Android (beta)",
-      text: "Not all plugins are there yet. It needs Discord Phoenix, so an account with Nitro for now. A page of this site makes the APK right on the phone, without a computer.",
+      text: "Not all plugins are there yet. It runs in Discord Phoenix, which it starts by itself since 1.6.3, without Nitro. A page of this site makes the APK right on the phone, without a computer.",
       button: "PhoeCord for Android",
       onPhone: "You are on an Android phone: this is the one for you.",
     },
@@ -346,7 +346,7 @@ const ru: typeof en = {
     },
     android: {
       title: "Android (бета)",
-      text: "Плагины пока есть не все. Нужен Discord Phoenix, а значит пока и аккаунт с Nitro. APK собирает страница этого сайта прямо на телефоне, без компьютера.",
+      text: "Плагины пока есть не все. Работает в Discord Phoenix и с версии 1.6.3 сам его запускает, без Nitro. APK собирает страница этого сайта прямо на телефоне, без компьютера.",
       button: "PhoeCord для Android",
       onPhone: "Вы зашли с Android-телефона: вам сюда.",
     },
@@ -545,7 +545,7 @@ const tr: typeof en = {
     },
     android: {
       title: "Android (beta)",
-      text: "Eklentilerin hepsi henüz yok. Discord Phoenix ister, yani şimdilik Nitro'lu bir hesap. APK'yı bu sitenin bir sayfası bilgisayar olmadan doğrudan telefonda hazırlar.",
+      text: "Eklentilerin hepsi henüz yok. Discord Phoenix'te çalışır ve 1.6.3'ten beri onu Nitro olmadan kendisi başlatır. APK'yı bu sitenin bir sayfası bilgisayar olmadan doğrudan telefonda hazırlar.",
       button: "Android için PhoeCord",
       onPhone: "Android telefondasın: sana uygun olan bu.",
     },
