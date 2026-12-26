@@ -1183,12 +1183,14 @@ fn push_plain_inline(out: &mut String, text: &str) {
 fn inline_card_text(original: &str, text: &str) -> Option<String> {
     let text = row_text(text);
     let level = |line: &str| heading(line).map(|(marker, _)| marker.len());
-    let keep_headings = original
-        .lines()
-        .filter_map(level)
-        .eq(text.lines().filter_map(level));
+    let keep_headings = !original.contains("```")
+        && !text.contains("```")
+        && original
+            .lines()
+            .filter_map(level)
+            .eq(text.lines().filter_map(level));
     let mut out = String::new();
-    for line in text.trim().split_inclusive('\n') {
+    for line in text.split_inclusive('\n') {
         if keep_headings && let Some((marker, title)) = heading(line) {
             out.push_str(marker);
             push_plain_inline(&mut out, title);
@@ -3415,6 +3417,14 @@ mod tests {
                 .unwrap()
                 .starts_with("\\#\\# ")
         );
+        let indented = " ## Indented text";
+        assert!(
+            inline_card_text(indented, indented)
+                .unwrap()
+                .starts_with(" \\#\\# ")
+        );
+        let code = "```\n## In a code block\n```";
+        assert!(inline_card_text(code, code).unwrap().contains("\\#\\#"));
         assert!(
             restore_heading_layout(original, "## Заголовок\n@everyone", plain_text_part).is_none()
         );
