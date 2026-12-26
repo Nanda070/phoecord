@@ -1,0 +1,25 @@
+# VoiceChannelLog: settings, the channel menu entry, its window and lines.
+setting-voice-log-join-leave = Catat saat bergabung, keluar, dan pindah
+setting-voice-log-mute-deafen = Catat bisu dan deafen dari server
+setting-voice-log-video = Catat kamera dinyalakan atau dimatikan
+setting-voice-log-stream = Catat stream dimulai atau dihentikan
+setting-voice-log-ignore-blocked = Abaikan orang yang kamu blokir
+setting-voice-log-keep = Simpan log di disk setelah mulai ulang
+menu-voice-channel-log = Lihat Log Channel Suara
+voice_channel_log-title = Log suara: { $channel }
+voice_channel_log-empty = Belum ada apa-apa. Perubahan akan dicatat mulai sekarang.
+voice_channel_log-clear = Bersihkan log
+voice_channel_log-refresh = Segarkan
+voice_channel_log-close = Tutup
+voice_channel_log-join = { $user } bergabung
+voice_channel_log-leave = { $user } keluar
+voice_channel_log-to = { $user } pindah ke { $channel }
+voice_channel_log-from = { $user } pindah ke sini dari { $channel }
+voice_channel_log-mute = { $user } dibisukan oleh server
+voice_channel_log-unmute = Bisu mikrofon { $user } dilepas oleh server
+voice_channel_log-deafen = { $user } di-deafen oleh server
+voice_channel_log-undeafen = Deafen { $user } dilepas oleh server
+voice_channel_log-video-on = { $user } menyalakan kamera
+voice_channel_log-video-off = { $user } mematikan kamera
+voice_channel_log-stream-on = { $user } mulai streaming
+voice_channel_log-stream-off = { $user } berhenti streaming
