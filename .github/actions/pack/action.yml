@@ -1,6 +1,7 @@
 name: Pack the release files
 description: >-
-  Packs what is built in target/release, and libpcl.so from target/android: the installers, the
+  Packs what is built in target/release, libpcl.so from target/android and the JavaScript
+  engine they were built with from target/js-engine: the installers, the
   Windows zip and the command-line archives. Builds nothing itself. Needs PACKAGER_VERSION and GENERATE_RPM_VERSION in the environment.
 inputs:
   os:
@@ -29,6 +30,23 @@ runs:
         py=python3; if [ "$RUNNER_OS" = Windows ]; then py=python; fi
         "$py" -I scripts/package/check-android-so.py target/android/libpcl.so
         chmod 644 target/android/libpcl.so
+    # A build without the engine works and only refuses .js plugins, so nothing else would tell. The
+    # programs must hold the engine built in this run, and `phoecord` must run a plugin with it.
+    - name: Check the JavaScript engine is in every program
+      shell: bash
+      run: |
+        case "$RUNNER_OS" in
+          Windows) py=python; files="phoecord.exe phoecord-installer.exe phoecord_loader.dll" ;;
+          macOS) py=python3; files="phoecord phoecord-installer libphoecord_loader.dylib" ;;
+          *) py=python3; files="phoecord phoecord-installer libphoecord_loader.so" ;;
+        esac
+        "$py" -I scripts/package/check-js-engine.py target/js-engine/phoecord_js_engine.wasm \
+          $(printf 'target/release/%s ' $files)
+        export PHOECORD_DATA="$PWD/check/js" PHOECORD_CONFIG="$PWD/check/js/config.toml"
+        mkdir -p "$PHOECORD_DATA"
+        target/release/phoecord install examples/hello-plugin-js/plugin.js --yes
+        ls "$PHOECORD_DATA"/plugins/*/plugin.js
+        rm -rf "$PHOECORD_DATA"
     - name: Packaging tools from the cache
       id: tools
       uses: actions/cache/restore@v6

@@ -42,7 +42,7 @@
 - **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates. The on-screen layer (settings pages, themes, plugins that draw in the client) runs in Discord Phoenix on Windows, Linux (since 1.0.0) and macOS with Apple Silicon (since 1.2.0, fewer on-screen plugins).
 - **PhoeCord on Android, in beta** (since 1.6.2): 42 plugins, switched in Discord's own settings or with `/phoecord`. It runs in Discord Phoenix, which it starts by itself since 1.6.3, without Nitro. It works in an emulator; nobody has tried it on a real phone with Phoenix yet.
 - **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so an update breaks at most the on-screen layer, never the client.
-- **WASM plugins** (Rust or TypeScript) load without a restart; install third-party plugins without rebuilding anything. Write your own from the [plugin template](https://github.com/phoecord/plugin-template).
+- **Plugins by anyone**: one plain [`.js` file](docs/plugins/javascript.md) with no build step (since 1.6.4), or a WASM package in Rust or TypeScript from the [plugin template](https://github.com/phoecord/plugin-template). They load without a restart, in a sandbox, and show the rights they ask for first.
 - **Safe mode**: when Discord crashes twice right after its start, the next start is without plugins, and PhoeCord says which one changed last.
 - **Private**: a certificate made on your machine, limited to Discord's domains. No telemetry.
 - **Signed updates**: installed copies update themselves and check every file before installing.

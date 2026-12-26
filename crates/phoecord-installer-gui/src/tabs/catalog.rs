@@ -89,7 +89,8 @@ impl App {
         self.plugin_busy = true;
         let store = self.store.clone();
         self.backend.plugin_job("catalog-install", move || {
-            packages::Msg::Staged(catalog::stage_entry(&store, &entry, &App::verify).map(Box::new))
+            let verify = App::verifier(&store);
+            packages::Msg::Staged(catalog::stage_entry(&store, &entry, &*verify).map(Box::new))
         });
     }
 

@@ -97,8 +97,8 @@ impl DebouncedWatcher {
 }
 
 /// Whether `path` (under the packages folder `root`) is something a package loads or the
-/// package folder itself: `<id>`, `<id>/plugin.toml`, `<id>/plugin.wasm`, `<id>/i18n` and
-/// `<id>/i18n/*.ftl`.
+/// package folder itself: `<id>`, `<id>/plugin.toml`, `<id>/plugin.wasm`, `<id>/plugin.js`,
+/// `<id>/i18n` and `<id>/i18n/*.ftl`.
 pub fn is_package_file(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
@@ -106,7 +106,7 @@ pub fn is_package_file(root: &Path, path: &Path) -> bool {
     let parts: Vec<&str> = rel.iter().filter_map(|c| c.to_str()).collect();
     match parts.as_slice() {
         [_] => true,
-        [_, "plugin.toml" | "plugin.wasm" | "i18n"] => true,
+        [_, "plugin.toml" | "plugin.wasm" | "plugin.js" | "i18n"] => true,
         [_, "i18n", f] => f.ends_with(".ftl"),
         _ => false,
     }
@@ -123,6 +123,7 @@ mod tests {
         assert!(yes("x"));
         assert!(yes("x/plugin.wasm"));
         assert!(yes("x/plugin.toml"));
+        assert!(yes("x/plugin.js"));
         assert!(yes("x/i18n"));
         assert!(yes("x/i18n/ru.ftl"));
         assert!(!yes("x/i18n/ru.txt"));

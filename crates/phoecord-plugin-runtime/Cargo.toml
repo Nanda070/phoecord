@@ -15,14 +15,29 @@ phoecord-i18n = { path = "../phoecord-i18n" }
 serde = { workspace = true, features = ["derive"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 toml = "1.2"
+tracing.workspace = true
 wasmtime = { version = "38", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "wat"] }
+zstd.workspace = true
+
+[build-dependencies]
+sha2 = "0.11"
+zstd.workspace = true
+
+# The cache of the compiled JavaScript engine, on Windows only (`src/js.rs`).
+[target.'cfg(windows)'.dependencies]
+sha2 = "0.11"
 
 [dev-dependencies]
 # Only for the test that the SDK's API_VERSION matches phoecord-core's.
 phoecord-plugin-sdk = { path = "../phoecord-plugin-sdk" }
+serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "js"
+harness = false
 
 [[bench]]
 name = "overhead"

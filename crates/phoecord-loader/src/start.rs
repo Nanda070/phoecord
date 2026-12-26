@@ -111,14 +111,14 @@ pub fn engine_from(
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         log("soundboard_to_voice: off (Windows x64 only)");
     }
-    match WasmRuntime::new() {
+    match WasmRuntime::shared() {
         Ok(rt) => {
             engine.watch_packages(
                 PackageSet::new(rt, paths.data.join("plugins"))
                     .with_strings(engine.shared.strings.clone()),
             );
         }
-        Err(e) => log(&format!("WASM plugins are off: {e:#}")),
+        Err(e) => log(&format!("WASM plugins are off: {e}")),
     }
     log_enabled(&engine, paths, log);
     Ok(engine)

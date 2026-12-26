@@ -405,7 +405,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "own-plugin",
           q: "Can I write my own plugin?",
-          a: "Yes. Third-party plugins are WASM components, written in Rust or TypeScript (any language that can produce a component works). You do not rebuild PhoeCord: drop the package in `plugins/<id>/` or run `phoecord install`. See the [wiki](/wiki/plugin-dev) and the [plugin guide](" + REPO + "/tree/main/docs/plugins).",
+          a: "Yes. Since 1.6.4 a plugin can be [one plain `.js` file](" + REPO + "/blob/main/docs/plugins/javascript.md) with no build step. For more, write a WASM component in Rust or TypeScript (any language that can produce a component works). You do not rebuild PhoeCord: drop the package in `plugins/<id>/` or run `phoecord install`. See the [wiki](/wiki/plugin-dev) and the [plugin guide](" + REPO + "/tree/main/docs/plugins).",
         },
         {
           id: "api-stable",
@@ -884,7 +884,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "own-plugin",
           q: "Можно написать свой плагин?",
-          a: "Да. Сторонние плагины это WASM-компоненты на Rust или TypeScript (подойдёт любой язык, который собирает компонент). Пересобирать PhoeCord не нужно: положите пакет в `plugins/<id>/` или выполните `phoecord install`. См. [вики](/ru/wiki/plugin-dev) и [руководство](" + REPO + "/tree/main/docs/plugins).",
+          a: "Да. С версии 1.6.4 плагин может быть [одним файлом `.js`](" + REPO + "/blob/main/docs/plugins/javascript.md), собирать ничего не нужно. Если этого мало, напишите WASM-компонент на Rust или TypeScript (подойдёт любой язык, который собирает компонент). Пересобирать PhoeCord не нужно: положите пакет в `plugins/<id>/` или выполните `phoecord install`. См. [вики](/ru/wiki/plugin-dev) и [руководство](" + REPO + "/tree/main/docs/plugins).",
         },
         {
           id: "api-stable",
@@ -1363,7 +1363,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "own-plugin",
           q: "Kendi eklentimi yazabilir miyim?",
-          a: "Evet. Üçüncü taraf eklentiler Rust veya TypeScript ile yazılan WASM bileşenleridir (bileşen üretebilen her dil olur). PhoeCord'u yeniden derlemen gerekmez: paketi `plugins/<id>/` klasörüne koy veya `phoecord install` çalıştır. [Wiki'ye](/tr/wiki/plugin-dev) ve [eklenti rehberine](" + REPO + "/tree/main/docs/plugins) bak.",
+          a: "Evet. 1.6.4'ten beri bir eklenti, derleme gerektirmeyen [tek bir `.js` dosyası](" + REPO + "/blob/main/docs/plugins/javascript.md) olabilir. Daha fazlası için Rust veya TypeScript ile bir WASM bileşeni yaz (bileşen üretebilen her dil olur). PhoeCord'u yeniden derlemen gerekmez: paketi `plugins/<id>/` klasörüne koy veya `phoecord install` çalıştır. [Wiki'ye](/tr/wiki/plugin-dev) ve [eklenti rehberine](" + REPO + "/tree/main/docs/plugins) bak.",
         },
         {
           id: "api-stable",

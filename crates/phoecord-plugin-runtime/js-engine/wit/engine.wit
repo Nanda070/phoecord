@@ -1,0 +1,17 @@
+// Between PhoeCord and its own JavaScript engine (`crates/phoecord-plugin-runtime/js-engine`).
+// Not a part of the Plugin API: a plugin package that imports `source` is refused, and this file
+// may change with any PhoeCord version.
+
+package phoecord:js-engine@1.0.0;
+
+interface source {
+    /// The text of the plugin's `plugin.js`.
+    get: func() -> string;
+    /// The source cannot be run; `why` is shown to the user. Called at most once, at the start.
+    refuse: func(why: string);
+}
+
+world engine {
+    include phoecord:plugin/plugin@1.0.0;
+    import source;
+}

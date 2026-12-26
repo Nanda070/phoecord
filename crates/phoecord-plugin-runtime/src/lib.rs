@@ -3,6 +3,7 @@
 //! Today it drives native plugins (`phoecord-plugins`). The WASM backend (wasmtime + a WIT world that
 //! mirrors `phoecord_core::plugin`) plugs in behind the same [`Chain`] (docs/ROADMAP.md, milestone 1.3).
 
+pub mod js;
 pub mod package;
 mod secrets;
 pub mod wasm;
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant};
 pub const SLOW_PLUGIN: Duration = Duration::from_millis(5);
 
 /// An event kind for a log line; all-digit route segments (ids) are written as `{id}`.
-fn describe(kind: &EventKind) -> String {
+pub(crate) fn describe(kind: &EventKind) -> String {
     let shape = |route: &str| {
         route
             .split('/')
@@ -225,6 +226,25 @@ impl Chain {
     /// The packages of the dynamic segment ([`package::PackageSet`] keeps this in step).
     pub(crate) fn set_packages(&self, packages: HashMap<String, Arc<package::PackagePlugin>>) {
         *self.packages.write().unwrap() = packages;
+        self.start_waiting();
+    }
+
+    /// Whether `id` is a `.js` plugin that gets no events yet, since the JavaScript engine is
+    /// being compiled or the plugin is off.
+    pub fn is_waiting(&self, id: &str) -> bool {
+        let packages = self.packages.read().unwrap();
+        packages.get(id).is_some_and(|p| p.is_waiting())
+    }
+
+    /// Start the enabled packages that wait for the JavaScript engine. One that is off never
+    /// makes PhoeCord compile it.
+    fn start_waiting(&self) {
+        let enabled = self.enabled.read().unwrap();
+        for (id, p) in self.packages.read().unwrap().iter() {
+            if enabled.as_ref().is_none_or(|e| e.contains(id)) {
+                p.start();
+            }
+        }
     }
 
     /// Ids of the packages a fault stopped.
@@ -265,6 +285,7 @@ impl Chain {
     /// Replace the set of enabled plugin ids (called on every config reload).
     pub fn set_enabled(&self, ids: impl IntoIterator<Item = String>) {
         *self.enabled.write().unwrap() = Some(ids.into_iter().collect());
+        self.start_waiting();
     }
 
     /// Ids that currently run, in chain order.
