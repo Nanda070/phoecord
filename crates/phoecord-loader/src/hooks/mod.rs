@@ -390,6 +390,8 @@ pub mod settings_title;
 /// Plugin keys in the chat, QuickReply's Ctrl+Up and Ctrl+Down (task 2.3.15).
 #[cfg(feature = "dll")]
 pub mod shortcut;
+/// The widths of the server and channel lists (CollapsibleUI, BetterFolders).
+pub mod sidebar_widths;
 pub mod skip;
 /// NotificationVolume (P.103) and SecretRingToneEnabler (P.71): the volume of the client's own
 /// sounds, by kind, and the ring tone.

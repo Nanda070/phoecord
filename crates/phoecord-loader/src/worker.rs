@@ -6374,7 +6374,7 @@ fn prepare_linux_chat_and_menus(
     let alloc = alloc.map_err(|e| e.to_string());
     // SAFETY (all): the structural locators ran on the client's image, which is at `base`.
     for on in [
-        unsafe { crate::hooks::collapsible_ui::prepare_configured(log, set, base, &config) },
+        unsafe { crate::hooks::sidebar_widths::prepare_configured(log, set, base, &config) },
         unsafe { loading_tip::prepare_configured(log, set, base, &config) },
         unsafe { quick_switcher::prepare_configured(log, set, base, &config) },
         unsafe { send_limit::prepare_configured(log, set, base, &config) },
