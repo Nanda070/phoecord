@@ -17,7 +17,7 @@ wit-bindgen = "0.46"
 [workspace]
 
 [profile.release]
-opt-level = 3
+opt-level = "s"
 lto = true
 strip = true
 codegen-units = 1
