@@ -198,6 +198,50 @@ struct CachedText {
     from_embed: bool,
     /// The complete snapshot field, needed to update just its text on this client.
     snapshots: Option<Arc<Val>>,
+    embed: Option<EmbedTarget>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct EmbedPart {
+    index: usize,
+    field: Option<usize>,
+    path: &'static [&'static str],
+}
+
+impl EmbedPart {
+    fn limit(self) -> usize {
+        match self.path {
+            ["description"] => 4096,
+            ["value"] => 1024,
+            ["footer", "text"] => 2048,
+            _ => 256,
+        }
+    }
+
+    fn text(self, embeds: &Val) -> Option<&str> {
+        let mut node = embeds.as_list().get(self.index)?;
+        if let Some(field) = self.field {
+            node = node.get("fields")?.as_list().get(field)?;
+        }
+        node.at(self.path)?.as_str()
+    }
+
+    fn text_mut(self, embeds: &mut Val) -> Option<&mut Val> {
+        let mut node = embeds.as_list_mut()?.get_mut(self.index)?;
+        if let Some(field) = self.field {
+            node = node.get_mut("fields")?.as_list_mut()?.get_mut(field)?;
+        }
+        for key in self.path {
+            node = node.get_mut(key)?;
+        }
+        Some(node)
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct EmbedTarget {
+    original: Arc<Val>,
+    part: EmbedPart,
 }
 
 impl CachedText {
@@ -208,21 +252,32 @@ impl CachedText {
             text,
             from_embed: false,
             snapshots: None,
+            embed: None,
         }
     }
 
     fn replaceable(&self) -> bool {
-        self.authored || self.snapshots.is_some()
+        self.authored || self.local_array().is_some()
+    }
+
+    fn fits(&self, text: &str) -> bool {
+        self.embed
+            .as_ref()
+            .is_none_or(|embed| text.encode_utf16().count() <= embed.part.limit())
     }
 
     fn same_source(&self, other: &Self) -> bool {
         self.text == other.text
             && self.snapshots == other.snapshots
+            && self.embed == other.embed
             && self.authored == other.authored
             && self.from_embed == other.from_embed
     }
 
     fn current_text<'a>(&self, message: &'a Val) -> Option<&'a str> {
+        if let Some(embed) = &self.embed {
+            return embed.part.text(message.get("embeds")?);
+        }
         if self.snapshots.is_some() {
             return message
                 .get("message_snapshots")?
@@ -234,7 +289,15 @@ impl CachedText {
     }
 
     fn set_text(&self, message: &mut Val, text: String) -> bool {
-        if self.snapshots.is_some() {
+        if let Some(embed) = &self.embed {
+            let Some(field) = message
+                .get_mut("embeds")
+                .and_then(|list| embed.part.text_mut(list))
+            else {
+                return false;
+            };
+            *field = Val::Str(text);
+        } else if self.snapshots.is_some() {
             let Some(snapshot) = message
                 .get_mut("message_snapshots")
                 .and_then(Val::as_list_mut)
@@ -251,10 +314,27 @@ impl CachedText {
     }
 
     fn write_update(&self, message: &mut Val, text: String) -> bool {
-        if let Some(snapshots) = &self.snapshots {
-            message.set("message_snapshots", Val::List(snapshots.as_list().to_vec()));
+        if let Some((key, original)) = self.local_array() {
+            message.set(key, Val::List(original.as_list().to_vec()));
         }
         self.set_text(message, text)
+    }
+
+    fn local_array(&self) -> Option<(&'static str, &Arc<Val>)> {
+        if let Some(embed) = &self.embed {
+            return Some(("embeds", &embed.original));
+        }
+        self.snapshots
+            .as_ref()
+            .map(|snapshots| ("message_snapshots", snapshots))
+    }
+
+    fn remember_array(&mut self, original: Arc<Val>) {
+        if let Some(embed) = self.embed.as_mut() {
+            embed.original = original;
+        } else if self.snapshots.is_some() {
+            self.snapshots = Some(original);
+        }
     }
 }
 
@@ -403,12 +483,13 @@ impl Translations {
                 if messages.deleted.get(&id).is_some() {
                     return;
                 }
-                if partial && Self::omits_snapshot(message, messages.contents.get(&id)) {
+                if partial && Self::omits_nested_text(message, messages.contents.get(&id)) {
                     return;
                 }
                 // The client takes this text, the original too: a replaced text is gone.
-                let sent =
-                    message.get("content").is_some() || message.get("message_snapshots").is_some();
+                let sent = message.get("content").is_some()
+                    || message.get("message_snapshots").is_some()
+                    || (!partial && message.get("embeds").is_some());
                 let stale = messages.entries.get(&id).is_some_and(|e| {
                     (sent && e.replaced())
                         || content
@@ -675,10 +756,19 @@ impl Translations {
         }
     }
 
-    /// An update to the outer message can leave the forwarded message intact.
-    fn omits_snapshot(message: &Val, previous: Option<&CachedText>) -> bool {
-        message.get("message_snapshots").is_none()
-            && previous.is_some_and(|source| source.snapshots.is_some())
+    /// An update to the outer message can leave the nested text intact.
+    fn omits_nested_text(message: &Val, previous: Option<&CachedText>) -> bool {
+        previous.is_some_and(|source| {
+            if source.snapshots.is_some() {
+                message.get("message_snapshots").is_none()
+            } else {
+                source.from_embed
+                    && message.get("embeds").is_none()
+                    && message
+                        .str_at(&["content"])
+                        .is_none_or(|text| text.trim().is_empty())
+            }
+        })
     }
 
     /// An embed-only update can be the preview of an ordinary message.
@@ -691,15 +781,14 @@ impl Translations {
         if messages.deleted.get(&id).is_some() {
             return;
         }
-        if Self::omits_snapshot(message, messages.contents.get(&id)) {
+        let previous = messages.contents.get(&id);
+        if Self::omits_nested_text(message, previous) {
             return;
         }
-        let has_source =
-            message.get("content").is_some() || message.get("message_snapshots").is_some();
-        if !has_source
-            && (message.get("embeds").is_none()
-                || !messages.contents.get(&id).is_some_and(|c| c.from_embed))
-        {
+        let has_source = message.get("content").is_some()
+            || message.get("message_snapshots").is_some()
+            || (message.get("embeds").is_some() && previous.is_some_and(|c| c.from_embed));
+        if !has_source {
             return;
         }
         let stale = messages.entries.get(&id).is_some_and(|e| {
@@ -841,9 +930,8 @@ impl Translations {
             && let Some(shown) = entry.content.clone()
         {
             let incoming = source
-                .snapshots
-                .as_ref()
-                .and_then(|_| d.get("message_snapshots"))
+                .local_array()
+                .and_then(|(key, _)| d.get(key))
                 .cloned();
             if source.set_text(d, shown) {
                 if let Some(snapshots) = incoming {
@@ -851,10 +939,10 @@ impl Translations {
                     if let Some(about) =
                         messages.entries.get_mut(&id).and_then(|e| e.about.as_mut())
                     {
-                        about.snapshots = Some(snapshots.clone());
+                        about.remember_array(snapshots.clone());
                     }
                     if let Some(cached) = messages.contents.get_mut(&id) {
-                        cached.snapshots = Some(snapshots);
+                        cached.remember_array(snapshots);
                     }
                 }
                 return Verdict::Changed;
@@ -1150,6 +1238,7 @@ fn message_content(m: &Val) -> Option<CachedText> {
             author,
             authored,
             snapshots: None,
+            embed: None,
         });
     }
     if let Some(snapshots) = m.get("message_snapshots")
@@ -1165,14 +1254,28 @@ fn message_content(m: &Val) -> Option<CachedText> {
             author,
             authored: false,
             snapshots: authored.then(|| Arc::new(snapshots.clone())),
+            embed: None,
         });
     }
+    let embeds = m.get("embeds")?;
     let mut text = String::new();
     let mut left = 4000;
-    let mut add = |part: Option<&str>| {
-        let Some(part) = part.map(str::trim).filter(|s| !s.is_empty()) else {
+    let mut field_count = 0;
+    let mut single_target = None;
+    let mut add = |index, field, path| {
+        let part = EmbedPart { index, field, path };
+        let Some(raw) = part.text(embeds).filter(|s| !s.trim().is_empty()) else {
             return;
         };
+        let rich = embeds.as_list()[index]
+            .str_at(&["type"])
+            .is_none_or(|kind| kind == "rich");
+        field_count += 1;
+        if authored && rich && field_count == 1 && raw.chars().count() <= left {
+            single_target = Some(part);
+        } else {
+            single_target = None;
+        }
         if left <= 1 {
             return;
         }
@@ -1180,28 +1283,36 @@ fn message_content(m: &Val) -> Option<CachedText> {
             text.push('\n');
             left -= 1;
         }
-        for c in part.chars().take(left) {
+        for c in raw.trim().chars().take(left) {
             text.push(c);
             left -= 1;
         }
     };
-    for e in m.get("embeds")?.as_list().iter().take(10) {
-        add(e.str_at(&["title"]));
-        add(e.str_at(&["description"]));
+    for (index, e) in embeds.as_list().iter().take(10).enumerate() {
+        add(index, None, &["title"]);
+        add(index, None, &["description"]);
         if let Some(fields) = e.get("fields") {
-            for field in fields.as_list().iter().take(25) {
-                add(field.str_at(&["name"]));
-                add(field.str_at(&["value"]));
+            for field in 0..fields.as_list().len().min(25) {
+                add(index, Some(field), &["name"]);
+                add(index, Some(field), &["value"]);
             }
         }
-        add(e.str_at(&["footer", "text"]));
+        add(index, None, &["footer", "text"]);
     }
+    let embed = single_target.and_then(|part| {
+        text = part.text(embeds)?.to_owned();
+        Some(EmbedTarget {
+            original: Arc::new(embeds.clone()),
+            part,
+        })
+    });
     (!text.is_empty()).then_some(CachedText {
         text,
         from_embed: true,
         author,
         authored: false,
         snapshots: None,
+        embed,
     })
 }
 
@@ -2045,6 +2156,7 @@ impl Translate {
             .is_some_and(|author| host.self_ids().contains(&author));
         let inline = self.translations.in_rows() && source.replaceable() && channel != 0 && !own;
         let (result, whole) = self.provider(host, &source.text, from, to, inline);
+        let whole = whole.filter(|text| source.fits(text));
         let native = local && whole.is_some();
         let candidate = whole.or_else(|| {
             if !inline {
@@ -2052,6 +2164,7 @@ impl Translate {
             }
             inline_card_text(&source.text, &result.as_ref().ok()?.text)
                 .map(|candidate| candidate.text)
+                .filter(|text| source.fits(text))
         });
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
@@ -4224,6 +4337,81 @@ mod tests {
     }
 
     const FORWARD: &str = r#"{"id":"5","channel_id":"8","content":"","type":0,"author":{"id":"99"},"message_reference":{"type":1,"message_id":"43","channel_id":"9"},"message_snapshots":[{"message":{"content":"Bonjour","attachments":[{"id":"11","filename":"image.png"}],"timestamp":"2026-03-01T00:00:00Z"}},{"message":{"content":"Second snapshot"}}]}"#;
+
+    const BOT_EMBED: &str = r#"{"id":"5","channel_id":"8","content":"","type":0,"author":{"id":"99","bot":true},"components":[{"type":1,"components":[{"type":2,"label":"Updates","custom_id":"assign-role"}]}],"embeds":[{"type":"rich","description":"Bonjour","color":4519167,"thumbnail":{"url":"https://example.test/a.png"}}]}"#;
+
+    #[test]
+    fn a_bot_embed_replaces_and_restores_its_text_without_touching_components() {
+        let original = j(BOT_EMBED);
+        for automatic in [false, true] {
+            let (model, p) = with_model();
+            model.show_in_rows();
+            let mut host = bonjour();
+            host.settings
+                .insert("replaceText".into(), Val::Bool(automatic));
+            gateway(&p, &mut host, "MESSAGE_CREATE", BOT_EMBED);
+            click(&p, &mut host, 5);
+            if !automatic {
+                assert!(host.dispatched.is_empty());
+                assert_eq!(model.get(5), translated("Hello", "French", true));
+                p.on_event(
+                    &mut host,
+                    Event::Ui(UiEvent::MenuAction {
+                        entry: MENU_SHOW_INLINE,
+                        message_id: 5,
+                        channel_id: 8,
+                    }),
+                );
+            }
+            let translated = j(&BOT_EMBED.replace("Bonjour", "Hello"));
+            let mut queued = host.dispatched.pop().unwrap();
+            assert_eq!(goes_out(&p, &mut host, &mut queued), Verdict::Changed);
+            assert_eq!(queued.at(&["d", "embeds"]), translated.get("embeds"));
+            assert!(queued.at(&["d", "content"]).is_none());
+            assert!(queued.at(&["d", "components"]).is_none());
+
+            gateway(
+                &p,
+                &mut host,
+                "MESSAGE_UPDATE",
+                r#"{"id":"5","channel_id":"8","content":"","components":[]}"#,
+            );
+            assert!(model.offers(MENU_DISMISS, 5));
+            dismiss(&p, &mut host);
+            let mut restore = host.dispatched.pop().unwrap();
+            assert_eq!(goes_out(&p, &mut host, &mut restore), Verdict::Changed);
+            assert_eq!(restore.at(&["d", "embeds"]), original.get("embeds"));
+            assert!(restore.at(&["d", "components"]).is_none());
+            assert_eq!(host.fetch_calls.len(), 1);
+        }
+    }
+
+    #[test]
+    fn embed_edits_invalidate_queued_translations_and_complex_embeds_stay_in_cards() {
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let mut host = bonjour();
+        gateway(&p, &mut host, "MESSAGE_CREATE", BOT_EMBED);
+        click(&p, &mut host, 5);
+        let mut queued = host.dispatched.pop().unwrap();
+        gateway(
+            &p,
+            &mut host,
+            "MESSAGE_UPDATE",
+            r#"{"id":"5","embeds":[{"type":"rich","description":"Bonsoir"}]}"#,
+        );
+        assert_eq!(model.content_of(5).as_deref(), Some("Bonsoir"));
+        assert_eq!(goes_out(&p, &mut host, &mut queued), Verdict::Drop);
+        for message in [
+            BOT_EMBED.replace(r#""type":"rich""#, r#""type":"article""#),
+            BOT_EMBED.replace(
+                r#""description":"Bonjour""#,
+                r#""title":"Title","description":"Bonjour""#,
+            ),
+        ] {
+            assert!(!message_content(&j(&message)).unwrap().replaceable());
+        }
+    }
 
     #[test]
     fn a_forward_replaces_and_restores_only_the_snapshot_text() {
