@@ -8,7 +8,7 @@ import { BURN_FRAG, BURN_VERT } from "./shaders";
 
 const REBORN = "phoenix-reborn";
 /** Seconds from the click to the next page. */
-const LEAVE = 1.25;
+const LEAVE = 0.85;
 const LENGTH = 3.1;
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -42,11 +42,11 @@ const file: Script = (t, at) => {
 
 /** Burns, and the phoenix flies at the visitor until the next page opens. */
 const leave: Script = (t, at) => {
-  const grow = smooth(0.3, 1.35, t) ** 1.6;
+  const grow = smooth(0.2, 0.92, t) ** 1.6;
   return {
-    burn: smooth(0, 0.85, t), fire: smooth(0, 0.12, t), back: 0,
+    burn: smooth(0, 0.58, t), fire: smooth(0, 0.08, t), back: 0,
     pose: {
-      ...POSE, form: smooth(0.25, 0.95, t), size: mix(0.03, 0.62, grow),
+      ...POSE, form: smooth(0.17, 0.65, t), size: mix(0.03, 0.62, grow),
       x: mix(at.x, 0, grow), y: mix(at.y + 0.08, -0.15, grow), yaw: Math.sin(t * 2) * 0.25,
     },
   };

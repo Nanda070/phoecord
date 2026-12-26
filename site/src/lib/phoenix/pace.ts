@@ -8,8 +8,8 @@ const LATE = 24;
 const TOO_LATE = 50;
 /** This much slow time (ms) before anything changes. */
 const PATIENCE = 800;
-/** One long pause is a busy page, not a slow card: no picture counts for more. */
-const MOST = 400;
+/** A longer pause is the browser holding back a covered window (one picture a second) or a busy page: it says nothing about the card. */
+const HELD = 400;
 const FEWEST = 0.45;
 
 export class Pace {
@@ -19,8 +19,9 @@ export class Pace {
 
   /** Takes the time one picture took (ms); says what has to change. */
   next(ms: number): "fewer" | "stop" | undefined {
+    if (ms > HELD) return;
     const least = this.quality <= FEWEST;
-    this.slow = ms > (least ? TOO_LATE : LATE) ? this.slow + Math.min(ms, MOST) : Math.max(0, this.slow - ms / 2);
+    this.slow = ms > (least ? TOO_LATE : LATE) ? this.slow + ms : Math.max(0, this.slow - ms / 2);
     if (this.slow < PATIENCE) return;
     this.slow = 0;
     if (least) return "stop";

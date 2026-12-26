@@ -44,7 +44,11 @@ test("a slow graphics card gets fewer pixels, then a still picture", () => {
   assert.deepEqual(told(16.7), []);
   // Thirty a second is what a phone that saves power allows: it keeps the fire.
   assert.deepEqual(told(33.4), ["fewer", "fewer", "fewer"]);
-  for (const ms of [60, 150, 400, 1000]) assert.deepEqual(told(ms), ["fewer", "fewer", "fewer", "stop"], `${ms} ms`);
+  for (const ms of [60, 150, 400]) assert.deepEqual(told(ms), ["fewer", "fewer", "fewer", "stop"], `${ms} ms`);
+});
+
+test("a window the browser holds back keeps its fire", () => {
+  assert.deepEqual(told(1000), []);
 });
 
 test("one long pause changes nothing", () => {
