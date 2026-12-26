@@ -7,6 +7,8 @@ import { page } from "../lib/links";
 import { loadPlugins, type Plugin } from "../lib/plugins";
 import { inline } from "../lib/richtext";
 import { pluginText, withAppText } from "../lib/ui";
+import { restartOf } from "../lib/restart";
+import { idOf } from "../lib/settings";
 import Blocks from "./Blocks.astro";
 
 interface Props { guide: Guide; lang: Lang }
@@ -16,6 +18,7 @@ const html = (text: string) => inline(withAppText(lang, text));
 const others = GUIDES[lang].filter((g) => g.slug !== guide.slug);
 const site = t(lang).prefix;
 const states = t(lang).pluginsPage.status;
+const { restart, restarts } = t(lang).pluginsPage.page;
 
 const catalogue = new Map(loadPlugins().map((p) => [p.name, p]));
 function plugin(name: string): Plugin {
@@ -40,7 +43,7 @@ const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
         if ("plugins" in b) return (
           <div class="wiki-table">
             <table class="settings-table">
-              <thead><tr><th>{w.table.plugin}</th><th>{w.table.what}</th><th>{w.table.state}</th><th>{w.table.note}</th></tr></thead>
+              <thead><tr><th>{w.table.plugin}</th><th>{w.table.what}</th><th>{w.table.state}</th>{b.restart && <th>{restart}</th>}<th>{w.table.note}</th></tr></thead>
               <tbody>
                 {b.plugins.map(({ name, note }) => {
                   const p = plugin(name);
@@ -49,6 +52,7 @@ const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
                       <td data-label={w.table.plugin}><a href={href(p)}>{p.name}</a></td>
                       <td data-label={w.table.what}>{pluginText(lang, name) ?? p.description}</td>
                       <td data-label={w.table.state}><span class={`st ${p.status}`}>{states[p.status]}</span></td>
+                      {b.restart && <td data-label={restart}>{restarts[restartOf(idOf(p.name) ?? "")]}</td>}
                       <td data-label={w.table.note} set:html={html(note ?? "")} />
                     </tr>
                   );
