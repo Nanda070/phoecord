@@ -241,7 +241,8 @@ mod testutil;
 
 /// The built-in plugins' own strings as `(plugin id, language, Fluent text)`: one file per plugin
 /// and language, `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl`. A plugin without a file
-/// has no strings of its own. `scripts/check_i18n.py` checks `ru` (and `pl`, `es`) against `en`.
+/// has no strings of its own. `scripts/check_i18n.py` checks `ru`, `pl`, `es`, `tr`, and `id`
+/// against `en`.
 pub const I18N: &[(&str, &str, &str)] = &[
     (
         "permissions_viewer",
@@ -2374,6 +2375,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_typing_animation",
         "tr",
         include_str!("../i18n/tr/typing_tweaks.ftl"),
+    ),
+    (
+        "no_typing_animation",
+        "id",
+        include_str!("../i18n/id/typing_tweaks.ftl"),
     ),
     (
         "typing_indicator",
