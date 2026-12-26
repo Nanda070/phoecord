@@ -367,7 +367,10 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 // Who they are to you and since when (BetterFriendList) too.
                 let people = phoecord_plugins::better_friend_list::shared_people().told();
                 let people = people.iter().filter_map(|f| serde_json::to_value(f).ok());
-                let facts = facts.chain(friends).chain(people);
+                // And which emoji each server has (NoServerEmojis).
+                let emojis = phoecord_plugins::no_server_emojis::shared_emojis().told();
+                let emojis = emojis.iter().filter_map(|f| serde_json::to_value(f).ok());
+                let facts = facts.chain(friends).chain(people).chain(emojis);
                 let lines = ipc::names_lines(id, facts.collect());
                 if let Err(e) = lines.iter().try_for_each(|m| reply_to(&mut writer, m)) {
                     break format!("write failed: {e}");

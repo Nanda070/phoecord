@@ -4,9 +4,10 @@
 //! Vendicated and contributors) skips a server emoji while the client's emoji search folds its
 //! matches. Phoenix searches emoji in native code and hands the matches, a `Vec` of mention
 //! suggestions, to a collect step that turns them into the autocomplete's suggestions
-//! (`phoecord_sigs::locate::autocomplete`). The hook runs just before that step: every match
-//! with an emoji id (a custom, that is server, emoji; a Unicode one has none) is taken out of
-//! the step's `vec::IntoIter`, and the kept ones close up in their order. The builder then makes
+//! (`phoecord_sigs::locate::autocomplete`). The hook runs just before that step: the matches
+//! with an emoji id (a custom, that is server, emoji; a Unicode one has none) that the setting
+//! does not keep are taken out of the step's `vec::IntoIter`, and the kept ones close up in
+//! their order. The builder then makes
 //! its list, the section boundaries and the selected row from the shorter list, so none of them
 //! points past its end. User, channel and other suggestions, the picker, reactions and typed
 //! `:name:` text are left alone.
@@ -15,17 +16,15 @@
 //! iterator's drop reads them: their few small strings are leaked, never freed twice.
 //!
 //! `shownEmojis` (Vencord's key and values): `onlyUnicode` (the default) installs the hook,
-//! `all` leaves the client alone. `currentServer` would keep the channel's own server's emoji,
-//! but a match carries no server, only a section label, so for now it leaves the client alone
-//! too and says so in the log.
+//! `all` leaves the client alone, `currentServer` keeps the emoji of the server the channel on
+//! screen is in (none in a DM). A match carries no server, only a section label, so the plugin's
+//! model says whose an emoji is (`phoecord_plugins::no_server_emojis::Emojis`) and the typing
+//! indicator which server is on screen (`hooks::typing::shown_guild`). Until a channel was drawn
+//! every emoji stays.
 //!
 //! `[plugins.no_server_emojis]`, read once when the loader starts.
 
-/// The plugin's table in `config.toml`.
-pub const ID: &str = "no_server_emojis";
-
-/// The setting's key, Vencord's.
-pub const SHOWN: &str = "shownEmojis";
+pub use phoecord_plugins::no_server_emojis::{PLUGIN_ID as ID, SHOWN, Shown};
 
 /// Where the collect step's iterator and its matches keep what the hook reads and moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,29 +39,32 @@ pub struct Offsets {
     pub kind: usize,
     /// The `kind` of an emoji match.
     pub emoji: u8,
-    /// The match's `id` tag, a byte whose low bit is set when the match has an id.
+    /// The match's `id` tag, a byte whose low bit is set when the match has an id; the id itself
+    /// is the word after it.
     pub id: usize,
 }
 
-/// Whether the match at `item` is a custom emoji.
+/// The id of the custom emoji the match at `item` is; `None` for any other match.
 ///
 /// # Safety
 /// `item` points to `at.item_size` readable bytes of one match.
-unsafe fn custom_emoji(item: *const u8, at: Offsets) -> bool {
+unsafe fn custom_emoji(item: *const u8, at: Offsets) -> Option<u64> {
     // SAFETY: the caller's contract; both bytes lie within the match.
     let (kind, id) = unsafe { (item.add(at.kind).read(), item.add(at.id).read()) };
-    kind == at.emoji && id & 1 == 1
+    // SAFETY: as above; the locator checked that the word after the tag lies within the match too.
+    (kind == at.emoji && id & 1 == 1)
+        .then(|| unsafe { item.add(at.id + 8).cast::<u64>().read_unaligned() })
 }
 
-/// Takes every custom emoji match out of what the iterator at `iter` has left, keeping the
-/// order of the rest, and returns how many it took out. The ones taken out are swapped past the
-/// iterator's new end.
+/// Takes the custom emoji matches `keep` refuses by their id out of what the iterator at `iter`
+/// has left, keeping the order of the rest, and returns how many it took out. The ones taken out
+/// are swapped past the iterator's new end.
 ///
 /// # Safety
 /// `iter` is the `vec::IntoIter` the collect step was just handed, and `at` its offsets from
 /// the same build's locator.
-pub unsafe fn drop_custom_emoji(iter: *mut u8, at: Offsets) -> usize {
-    if iter.is_null() || at.item_size == 0 {
+pub unsafe fn drop_custom_emoji(iter: *mut u8, at: Offsets, keep: impl Fn(u64) -> bool) -> usize {
+    if iter.is_null() || at.item_size < at.id.saturating_add(16) {
         return 0;
     }
     // SAFETY: the caller's contract: both pointers lie within the iterator.
@@ -84,7 +86,7 @@ pub unsafe fn drop_custom_emoji(iter: *mut u8, at: Offsets) -> usize {
         // SAFETY: `read < len`, so the match lies within what the iterator has left.
         let item = unsafe { ptr.add(read * at.item_size) };
         // SAFETY: `item` is a whole match.
-        if unsafe { custom_emoji(item, at) } {
+        if unsafe { custom_emoji(item, at) }.is_some_and(|id| !keep(id)) {
             continue;
         }
         if kept != read {
@@ -108,50 +110,47 @@ pub unsafe fn drop_custom_emoji(iter: *mut u8, at: Offsets) -> usize {
     len - kept
 }
 
-/// What `shownEmojis` asks of the loader.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shown {
-    /// Hide every server emoji (`onlyUnicode`, the default).
-    OnlyUnicode,
-    /// Keep the current server's (`currentServer`): not available yet, the client is left alone.
-    CurrentServer,
-    /// Keep them all (`all`): nothing to do.
-    All,
-}
-
-impl Shown {
-    /// The setting's value; anything unknown is the default.
-    #[must_use]
-    pub fn parse(value: Option<&str>) -> Shown {
-        match value {
-            Some("currentServer") => Shown::CurrentServer,
-            Some("all") => Shown::All,
-            _ => Shown::OnlyUnicode,
-        }
-    }
-}
-
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use install::prepare;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::Offsets;
+    use super::{Offsets, Shown};
     use crate::hook::{HookError, HookSet};
-    use std::sync::OnceLock;
+    use crate::hooks::typing::shown_guild;
+    use phoecord_plugins::no_server_emojis::{Emojis, shared_emojis};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, OnceLock};
 
     /// The collect step: the output slot, then the matches' `vec::IntoIter`.
     type CollectFn = unsafe extern "C" fn(*mut u8, *mut u8) -> *mut u8;
 
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-    static OFFSETS: OnceLock<Offsets> = OnceLock::new();
+    static WORK: OnceLock<Work> = OnceLock::new();
+
+    struct Work {
+        at: Offsets,
+        shown: Shown,
+        emojis: Arc<Emojis>,
+    }
+
+    impl Work {
+        fn keeps(&self, emoji: u64) -> bool {
+            match self.shown {
+                Shown::OnlyUnicode => false,
+                Shown::CurrentServer => {
+                    shown_guild().is_none_or(|server| self.emojis.kept(emoji, server))
+                }
+                Shown::All => true,
+            }
+        }
+    }
 
     extern "C" fn collect(out: *mut u8, iter: *mut u8) -> *mut u8 {
         let _ = std::panic::catch_unwind(|| {
-            if let Some(&at) = OFFSETS.get() {
+            if let Some(work) = WORK.get() {
                 // SAFETY: Phoenix just handed the step its iterator, not yet read.
-                unsafe { super::drop_custom_emoji(iter, at) };
+                unsafe { super::drop_custom_emoji(iter, work.at, |emoji| work.keeps(emoji)) };
             }
         });
         // SAFETY: stored by `prepare` before the hook was installed; the original is run with
@@ -167,8 +166,14 @@ mod install {
     /// # Safety
     /// `target` must be the entry of the chat autocomplete's emoji collect step and `at` its
     /// offsets, both from the structural locator, with enough relocatable bytes at its start.
-    pub unsafe fn prepare(set: &mut HookSet, target: usize, at: Offsets) -> Result<(), HookError> {
-        let _ = OFFSETS.set(at);
+    pub unsafe fn prepare(
+        set: &mut HookSet,
+        target: usize,
+        at: Offsets,
+        shown: Shown,
+    ) -> Result<(), HookError> {
+        let emojis = shared_emojis();
+        let _ = WORK.set(Work { at, shown, emojis });
         // SAFETY: forwarded from the caller's contract; `collect` takes and passes on both
         // arguments the step reads.
         let hook = unsafe { set.add(target as *const (), collect as CollectFn as *const ()) }?;
@@ -181,25 +186,38 @@ mod install {
 mod tests {
     use super::*;
 
-    const SIZE: usize = 8;
+    const SIZE: usize = 24;
     const AT: Offsets = Offsets {
         ptr: 8,
         end: 24,
         item_size: SIZE,
         kind: 4,
         emoji: 5,
-        id: 0,
+        id: 8,
     };
     const USER: u8 = 0;
 
-    /// A match: id tag, padding, kind, then a marker to tell matches apart.
+    /// A match: its kind and a marker to tell matches apart, the id's tag and the id, 100 more
+    /// than the marker.
     fn item(id: bool, kind: u8, mark: u8) -> [u8; SIZE] {
-        [u8::from(id), 0, 0, 0, kind, mark, 0, 0]
+        let mut out = [0; SIZE];
+        (out[4], out[5], out[8]) = (kind, mark, u8::from(id));
+        out[16..].copy_from_slice(&(100 + u64::from(mark)).to_le_bytes());
+        out
+    }
+
+    /// [`run_keeping`] no custom emoji.
+    fn run(from: usize, items: &[[u8; SIZE]]) -> (usize, Vec<u8>, Vec<u8>) {
+        run_keeping(from, items, |_| false)
     }
 
     /// Runs the filter over an iterator with `items` left from index `from` of the buffer;
     /// returns what it took out, the marks left to read, then the whole buffer's marks.
-    fn run(from: usize, items: &[[u8; SIZE]]) -> (usize, Vec<u8>, Vec<u8>) {
+    fn run_keeping(
+        from: usize,
+        items: &[[u8; SIZE]],
+        keep: impl Fn(u64) -> bool,
+    ) -> (usize, Vec<u8>, Vec<u8>) {
         let mut buffer = items.concat();
         let base = buffer.as_mut_ptr() as usize;
         let mut iter = [0u8; 32];
@@ -213,7 +231,7 @@ mod tests {
             iter[n * 8..n * 8 + 8].copy_from_slice(&word.to_le_bytes());
         }
         // SAFETY: `iter` holds a cursor and end over whole matches laid out as `AT` says.
-        let taken = unsafe { drop_custom_emoji(iter.as_mut_ptr(), AT) };
+        let taken = unsafe { drop_custom_emoji(iter.as_mut_ptr(), AT, keep) };
         let word = |at: usize| usize::from_le_bytes(iter[at..at + 8].try_into().unwrap());
         let left = (word(AT.end) - word(AT.ptr)) / SIZE;
         let marks = |skip: usize, n: usize| {
@@ -248,6 +266,19 @@ mod tests {
     }
 
     #[test]
+    fn the_custom_emoji_to_keep_stay_in_their_place() {
+        let items = [
+            item(true, AT.emoji, 1),
+            item(false, AT.emoji, 2),
+            item(true, AT.emoji, 3),
+            item(true, AT.emoji, 4),
+        ];
+        let (taken, kept, _) = run_keeping(0, &items, |id| id == 103);
+        assert_eq!((taken, kept), (2, vec![2, 3]));
+        assert_eq!(run_keeping(0, &items, |_| true).1, [1, 2, 3, 4]);
+    }
+
+    #[test]
     fn users_and_unicode_emoji_stay() {
         let (taken, kept, _) = run(0, &[item(true, USER, 1), item(false, AT.emoji, 2)]);
         assert_eq!((taken, kept), (0, vec![1, 2]));
@@ -276,7 +307,8 @@ mod tests {
     #[test]
     fn a_null_or_torn_iterator_is_left_alone() {
         // SAFETY: a null iterator is refused before any read.
-        assert_eq!(unsafe { drop_custom_emoji(std::ptr::null_mut(), AT) }, 0);
+        let none = unsafe { drop_custom_emoji(std::ptr::null_mut(), AT, |_| false) };
+        assert_eq!(none, 0);
         // An end that is not a whole number of matches past the cursor.
         let mut buffer = item(true, AT.emoji, 1);
         let base = buffer.as_mut_ptr() as usize;
@@ -284,14 +316,7 @@ mod tests {
         iter[8..16].copy_from_slice(&base.to_le_bytes());
         iter[24..32].copy_from_slice(&(base + 3).to_le_bytes());
         // SAFETY: the end is refused before any match is read.
-        assert_eq!(unsafe { drop_custom_emoji(iter.as_mut_ptr(), AT) }, 0);
-    }
-
-    #[test]
-    fn the_setting_reads_vencords_values() {
-        assert_eq!(Shown::parse(None), Shown::OnlyUnicode);
-        assert_eq!(Shown::parse(Some("onlyUnicode")), Shown::OnlyUnicode);
-        assert_eq!(Shown::parse(Some("currentServer")), Shown::CurrentServer);
-        assert_eq!(Shown::parse(Some("all")), Shown::All);
+        let torn = unsafe { drop_custom_emoji(iter.as_mut_ptr(), AT, |_| false) };
+        assert_eq!(torn, 0);
     }
 }
