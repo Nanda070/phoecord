@@ -228,7 +228,7 @@ pub fn shown() -> &'static [PluginInfo] {
 }
 
 /// What `/phoecord toggle` says of those in [`NEEDS_READY`], in the place of the desktop's Ctrl+R.
-const RESTART: [(&str, &str); 5] = [
+const RESTART: [(&str, &str); 6] = [
     (
         "en",
         "Once on, it starts to work after Discord is closed and opened again.",
@@ -248,6 +248,10 @@ const RESTART: [(&str, &str); 5] = [
     (
         "tr",
         "Açıldıktan sonra, Discord kapatılıp yeniden açılınca çalışmaya başlar.",
+    ),
+    (
+        "id",
+        "Setelah diaktifkan, plugin mulai bekerja setelah Discord ditutup dan dibuka kembali.",
     ),
 ];
 
