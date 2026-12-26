@@ -1199,7 +1199,7 @@ impl Host {
     fn install(&self) {
         let tr = self.strings();
         let title = tr.t("phoenix-settings-install-pick");
-        let kind = ("PhoeCord package", "*.zip;plugin.toml;plugin.wasm");
+        let kind = ("PhoeCord package", "*.zip;*.js;plugin.toml;plugin.wasm");
         let Some(path) = file_dialog::open(&title, kind) else {
             return;
         };

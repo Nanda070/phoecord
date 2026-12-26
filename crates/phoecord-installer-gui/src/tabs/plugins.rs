@@ -57,7 +57,7 @@ impl App {
                     .set_title(self.tr.t("gui-plugins-pick-title"))
                     .add_filter(
                         self.tr.t("gui-plugins-pick-filter"),
-                        &["zip", "toml", "wasm"],
+                        &["zip", "js", "toml", "wasm"],
                     )
                     .pick_file()
                 {
