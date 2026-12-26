@@ -195,7 +195,7 @@ export const tr: Guide[] = [
             { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "1.6.0'dan beri" },
             { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Daha az düğme, 1.6.0'dan beri" },
             { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows ve Linux, 1.6.0'dan beri" },
-            { theirs: "BetterFolders", ours: ["BetterFolders"], note: "Açık klasörler için sütun ve kapatma kuralları, özel klasör simgesi yok; 1.6.4'ten beri" },
+            { theirs: "BetterFolders", ours: ["BetterFolders"], note: "Açık klasörler için sütun ve kapatma kuralları, özel klasör simgesi yok; 1.6.5'ten beri" },
             { theirs: "ChannelTabs", ours: ["ChannelTabs"], note: "Discord'un kendi sekmeleri ve bir yer imi çubuğu, 1.6.3'ten beri" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },

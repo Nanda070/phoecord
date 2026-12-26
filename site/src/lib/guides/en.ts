@@ -194,7 +194,7 @@ export const en: Guide[] = [
             { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "Since 1.6.0" },
             { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Fewer buttons, since 1.6.0" },
             { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows and Linux, since 1.6.0" },
-            { theirs: "BetterFolders", ours: ["BetterFolders"], note: "A column for open folders and rules that close them, no own folder icons; since 1.6.4" },
+            { theirs: "BetterFolders", ours: ["BetterFolders"], note: "A column for open folders and rules that close them, no own folder icons; since 1.6.5" },
             { theirs: "ChannelTabs", ours: ["ChannelTabs"], note: "Discord's own tabs and a bookmark bar, since 1.6.3" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
