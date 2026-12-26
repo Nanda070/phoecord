@@ -2,6 +2,7 @@
 // A file starts downloading at the click, never later; a link to another page of the site leads
 // there when the bird has risen, and that page's own button rises from the ashes (`REBORN`).
 import { osOf } from "../os";
+import { SLOW } from "./pace";
 import { Renderer, type Pose, type Program } from "./renderer";
 import { BURN_FRAG, BURN_VERT } from "./shaders";
 
@@ -173,6 +174,8 @@ export function lightButtons(): void {
   if (!links.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   let fire: Fire | null | undefined;
   const ready = (): Fire | null => {
+    // Too slow for the bird is too slow for the button: a plain link.
+    if (sessionStorage.getItem(SLOW)) return null;
     if (fire === undefined) {
       try { fire = new Fire(); } catch { fire = null; }
     }

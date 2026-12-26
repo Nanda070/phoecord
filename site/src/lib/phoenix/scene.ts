@@ -1,6 +1,7 @@
 // The phoenix behind a page. On the home page it burns down to embers as the visitor scrolls and
 // rises again at the end; on /download it waits beside the title. The page works without it: where
 // WebGL2 is missing a still picture stands there, and with reduced motion it does not move.
+import { Pace, SLOW } from "./pace";
 import { Renderer, type Pose } from "./renderer";
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -29,12 +30,28 @@ function perch(stage: string, w: number, h: number): Place {
   return { x: 0.44, y: -0.02, size: Math.min(0.315, (w / h) * 0.19) };
 }
 
+/** The fire was stopped because it was slow: the button tries again, on a fresh page. */
+function offerFire(button: HTMLButtonElement): void {
+  button.hidden = false;
+  button.setAttribute("aria-pressed", "true");
+  button.onclick = () => {
+    sessionStorage.removeItem(SLOW);
+    localStorage.setItem(STILL, "0");
+    location.reload();
+  };
+}
+
 export function startScene(canvas: HTMLCanvasElement): void {
   const stage = canvas.dataset.stage ?? "home";
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const button = document.querySelector<HTMLButtonElement>(".fire-switch");
   let still = calm || localStorage.getItem(STILL) === "1";
   const off = () => canvas.classList.add("off");
+  if (sessionStorage.getItem(SLOW)) {
+    off();
+    if (button && !calm) offerFire(button);
+    return;
+  }
   let r: Renderer;
   try {
     r = new Renderer(canvas, { embers: innerWidth < 640 ? 9_000 : 24_000 });
@@ -43,12 +60,12 @@ export function startScene(canvas: HTMLCanvasElement): void {
     return;
   }
   const end = document.querySelector<HTMLElement>("[data-reborn]");
-  let quality = 1;
+  const pace = new Pace();
   let place: Place = { x: 0, y: 0, size: 0.3 };
 
   const fit = () => {
     const box = canvas.getBoundingClientRect();
-    const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(MOST_PIXELS / (box.width * box.height))) * quality;
+    const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(MOST_PIXELS / (box.width * box.height))) * pace.quality;
     r.resize(Math.max(1, Math.round(box.width * scale)), Math.max(1, Math.round(box.height * scale)));
     place = perch(stage, box.width, box.height);
   };
@@ -72,9 +89,9 @@ export function startScene(canvas: HTMLCanvasElement): void {
   let shown = 0;
   let last = 0;
   let clock = 0;
-  let slow = 0;
   let frames = 0;
   let held = false;
+  let gone = false;
   let frame = 0;
 
   const tick = (now: number) => {
@@ -84,9 +101,9 @@ export function startScene(canvas: HTMLCanvasElement): void {
     last = now;
     if (held) return;
     const h = innerHeight;
-    const gone = scrollY / h;
+    const past = scrollY / h;
     const rise = end && end.offsetParent ? smooth(h * 0.8, h * 0.18, end.getBoundingClientRect().top) : 0;
-    const stay = stage === "home" ? 1 - smooth(0.12, 0.92, gone) : 1 - smooth(0.05, 0.7, gone);
+    const stay = stage === "home" ? 1 - smooth(0.12, 0.92, past) : 1 - smooth(0.05, 0.7, past);
     shown = Math.min(1, shown + step / RISE);
     const form = Math.max(stay * smooth(0, 1, shown), rise);
     // Between its two places the page has only embers: half the pictures are enough.
@@ -100,7 +117,7 @@ export function startScene(canvas: HTMLCanvasElement): void {
     r.draw(clock, {
       form,
       x: mix(place.x, 0, rise),
-      y: mix(place.y + gone * 1.1, 0.33, rise),
+      y: mix(place.y + past * 1.1, 0.33, rise),
       size: mix(place.size, Math.min(0.235, (innerWidth / h) * 0.17), rise),
       yaw: eye.yaw + Math.sin(clock * 0.5) * 0.14,
       pitch: eye.pitch,
@@ -110,12 +127,22 @@ export function startScene(canvas: HTMLCanvasElement): void {
     });
 
     // A slow graphics card gets fewer pixels rather than fewer pictures.
-    if (form >= 0.002 && clock > 1) slow = real > 24 && real < 200 ? slow + 1 : Math.max(0, slow - 0.5);
-    if (slow > 24 && quality > 0.45) {
-      quality *= 0.72;
-      slow = 0;
-      fit();
-    }
+    if (form < 0.002 || frames < 3) return;
+    const change = pace.next(real);
+    if (change === "fewer") fit();
+    if (change === "stop") giveUp();
+  };
+  // Even the fewest pixels are too many: the still picture takes the canvas's place.
+  const giveUp = () => {
+    cancelAnimationFrame(frame);
+    still = true;
+    gone = true;
+    sessionStorage.setItem(SLOW, "1");
+    const poster = canvas.cloneNode() as HTMLCanvasElement;
+    poster.classList.add("off");
+    canvas.replaceWith(poster);
+    r.end();
+    if (button) offerFire(button);
   };
   const run = () => {
     cancelAnimationFrame(frame);
@@ -123,7 +150,7 @@ export function startScene(canvas: HTMLCanvasElement): void {
     last = performance.now();
     frame = requestAnimationFrame(tick);
   };
-  addEventListener("resize", () => (still ? freeze() : fit()));
+  addEventListener("resize", () => { if (!gone) still ? freeze() : fit(); });
   document.addEventListener("visibilitychange", run);
   // The burning button draws a phoenix of its own: one at a time.
   document.addEventListener("phoenix:burn", (e) => { held = (e as CustomEvent<boolean>).detail; });
@@ -143,9 +170,9 @@ export function startScene(canvas: HTMLCanvasElement): void {
   canvas.classList.add("on");
   if (button && !calm) {
     button.hidden = false;
-    button.addEventListener("click", () => {
+    button.onclick = () => {
       localStorage.setItem(STILL, still ? "0" : "1");
       set(!still);
-    });
+    };
   }
 }

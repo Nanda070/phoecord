@@ -109,13 +109,16 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .page-head p { max-width: 40em; margin: 14px 0 0; color: var(--muted); font-size: 19px; }
 
 /* ---------- The phoenix: a canvas behind the page ---------- */
-.phoenix { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: 0; pointer-events: none; background: center / cover no-repeat; }
+.phoenix { --still: url("/phoenix.webp"); position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: 0; pointer-events: none; background: center / cover no-repeat; }
 .phoenix.on, .phoenix.off { opacity: 1; }
 .phoenix.still, .phoenix.off { position: absolute; height: calc(100vh / .8); }
 .fire-switch { position: fixed; right: 20px; bottom: 20px; z-index: 15; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: var(--glass-strong); color: var(--muted); cursor: pointer; transition: color .18s var(--ease-out), background-color .18s var(--ease-out); }
 .fire-switch:hover { background: var(--raised-hover); color: var(--text); }
 .fire-switch[aria-pressed="false"] .play, .fire-switch[aria-pressed="true"] .pause { display: none; }
-.phoenix.off { background-image: url("/phoenix.webp"); }
+.phoenix.off { background-image: var(--still); }
+/* The picture's bird is the home page's: behind the download cards it steps back. */
+.phoenix.off[data-stage="download"] { opacity: .4; }
+@media (max-width: 1023px) { .phoenix { --still: url("/phoenix-tall.webp"); background-position: top; } }
 /* Pages without the bird: a slow glow behind their title. */
 body:not(:has(.phoenix))::before {
   content: ""; position: absolute; left: 0; right: 0; top: 0; z-index: -1; height: 720px; pointer-events: none;

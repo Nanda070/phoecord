@@ -11,7 +11,7 @@ const { stage, lang } = Astro.props;
 <button class="fire-switch" type="button" aria-pressed="false" aria-label={t(lang).stopFire} title={t(lang).stopFire} hidden>
   <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path class="pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /><path class="play" d="M8 5v14l11-7z" /></svg>
 </button>
-<noscript><style>.phoenix { background-image: url("/phoenix.webp"); opacity: 1; }</style></noscript>
+<noscript><style>.phoenix { background-image: var(--still); opacity: 1; }</style></noscript>
 
 <script>
   import { lightButtons } from "../lib/phoenix/burn";

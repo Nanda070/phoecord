@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- phoecord.dev has a new look: a phoenix of fire on the home and download pages, drawn in the browser. It burns down to embers as you scroll and rises again at the end. A download button burns when it is pressed and is born again, while the file already downloads. The popular plugins show what they do. A button stops the fire, and with reduced motion nothing moves.
+- phoecord.dev has a new look: a phoenix of fire on the home and download pages, drawn in the browser. It burns down to embers as you scroll and rises again at the end. A download button burns when it is pressed and is born again, while the file already downloads. The popular plugins show what they do. A button stops the fire, with reduced motion nothing moves, and a device too slow for the fire gets a still picture.
 - phoecord.dev: three new guides in English, Russian and Turkish: deleted messages with MessageLogger, the plugins for Discord Phoenix by what you want to do, and channel tabs with bookmarks.
 - NoServerEmojis: `shownEmojis` = "Unicode emoji and the current server's emoji" now works on Windows. After `:` the list shows the emoji of the server the channel is in; in a direct message it shows none of a server's. Needs a restart of Discord.
 - Indonesian (`id`): all built-in plugin strings (settings, menus, windows, notifications, and command answers), plus Android's `/phoecord toggle` restart hint.
