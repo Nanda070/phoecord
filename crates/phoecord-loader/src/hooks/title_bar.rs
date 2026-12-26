@@ -19,8 +19,7 @@
 //! `config.toml` ([`crate::ui::bookmark_bar`]), its clicks sent as entries of that plugin.
 //!
 //! Needs the element, text, style (with its layout) and click functions; without one the surface
-//! stays off and the log says which. **Not run on Phoenix**: where the row lands on Stable
-//! 2.0.101321 is only known on a running client.
+//! stays off and the log says which. Seen on Windows, Stable 2.0.102170.
 
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Block, Builders, Placement, holds_element};
@@ -66,6 +65,14 @@ pub const PLACE: Placement = Placement {
     right: 200.0,
     from_bottom: false,
     from_left: true,
+};
+
+/// Where it sits while ChannelTabs is on: Discord's tabs stand on the left from there on, and the
+/// "+" after them, so the row ends before the inbox instead (seen on Stable 2.0.102170).
+pub const PLACE_BY_TABS: Placement = Placement {
+    right: 224.0,
+    from_left: false,
+    ..PLACE
 };
 
 /// The space between the buttons.
@@ -121,6 +128,8 @@ pub struct TitleButtons {
     /// ChannelTabs' bookmarks; `None` while it draws no bar.
     bookmarks: RwLock<Option<Vec<channel_tabs::Bookmark>>>,
     config: bookmark_bar::Follower,
+    /// Discord's tabs were turned on at start: they need the row's usual place.
+    tabs: bool,
     log: Option<LogFn>,
 }
 
@@ -135,7 +144,8 @@ impl TitleButtons {
     /// As [`TitleButtons::new`], with the bookmarks of `config.toml` and saying each click in
     /// `log`.
     pub fn logged(sink: Option<Arc<dyn MenuSink>>, shown: Shown, log: LogFn) -> Arc<TitleButtons> {
-        let config = bookmark_bar::Follower::of(Paths::resolve().config);
+        let path = Paths::resolve().config;
+        let config = bookmark_bar::Follower::of(path);
         TitleButtons::with(sink, shown, config, Some(log))
     }
 
@@ -150,9 +160,14 @@ impl TitleButtons {
             shown,
             buttons: RwLock::new(Vec::new()),
             bookmarks: RwLock::default(),
+            tabs: config.tabs(),
             config,
             log,
         })
+    }
+
+    fn place(&self) -> Placement {
+        if self.tabs { PLACE_BY_TABS } else { PLACE }
     }
 
     /// Asks the sink for the buttons. May block (IPC): never on the UI thread.
@@ -377,6 +392,7 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
         };
         // SAFETY: forwarded; the children are used in the row, never again.
         let built = unsafe { self.builders.block(&row) }?;
+        let place = self.buttons.place();
         // SAFETY: forwarded.
         unsafe {
             // On macOS this is the root view's content, the flexible child of a column.
@@ -385,12 +401,12 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
                     &self.memory,
                     call.out,
                     &[built.element],
-                    PLACE,
+                    place,
                     ID,
                 )
             } else {
                 self.builders
-                    .overlay_named(&self.memory, call.out, &[built.element], PLACE, ID)
+                    .overlay_named(&self.memory, call.out, &[built.element], place, ID)
             }
         }
     }
@@ -698,6 +714,9 @@ mod tests {
             4,
             "two buttons, the star and a bookmark"
         );
+        let at = buttons.place();
+        assert!(!at.from_left, "Discord's tabs are on the left");
+        assert!(TitleButtons::new(None, || None).place().from_left);
         let pressed = [
             (BOOKMARK_KEYS, channel_tabs::TOGGLE.to_owned()),
             (BOOKMARK_KEYS + 1, channel_tabs::entry_of(0)),

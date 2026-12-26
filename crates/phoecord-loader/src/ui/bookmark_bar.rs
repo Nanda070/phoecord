@@ -102,6 +102,12 @@ impl Follower {
         }
     }
 
+    /// Whether the plugin is on in the file now, with or without its bar.
+    pub fn tabs(&self) -> bool {
+        let config = self.path.as_ref().and_then(|p| Config::load(p).ok());
+        config.is_some_and(|c| c.is_enabled(PLUGIN_ID))
+    }
+
     /// The bar now; the file is read only after it was written. A file that does not read keeps
     /// the last bar.
     pub fn look(&self) -> Option<Vec<Bookmark>> {
