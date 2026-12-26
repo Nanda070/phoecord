@@ -79,9 +79,9 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
-            "**Messages:** MessageLogger, when you turn it on, also writes the deleted and edited messages it catches to `messages.jsonl` on this computer. Its setting **Write messages.jsonl** turns that off. ExportMessages writes a file when you ask.",
-            "**Сообщения:** MessageLogger, если его включить, ещё и записывает пойманные удалённые и изменённые сообщения в `messages.jsonl` на этом компьютере. Это выключает его настройка **Писать messages.jsonl**. ExportMessages пишет файл, когда вы попросите.",
-            "**Mesajlar:** MessageLogger, açtığında yakaladığı silinen ve düzenlenen mesajları bu bilgisayardaki `messages.jsonl` dosyasına da yazar. Bunu **messages.jsonl dosyasını yaz** ayarı kapatır. ExportMessages sen isteyince dosya yazar.",
+            "**Messages:** MessageLogger, when you turn it on, also writes the deleted and edited messages it catches to `messages.jsonl` on this computer. `write_log = false` under `[plugins.message_logger]` in `config.toml` turns that off. ExportMessages writes a file when you ask.",
+            "**Сообщения:** MessageLogger, если его включить, ещё и записывает пойманные удалённые и изменённые сообщения в `messages.jsonl` на этом компьютере. Это выключает `write_log = false` в разделе `[plugins.message_logger]` файла `config.toml`. ExportMessages пишет файл, когда вы попросите.",
+            "**Mesajlar:** MessageLogger, açtığında yakaladığı silinen ve düzenlenen mesajları bu bilgisayardaki `messages.jsonl` dosyasına da yazar. Bunu `config.toml` dosyasında `[plugins.message_logger]` altındaki `write_log = false` kapatır. ExportMessages sen isteyince dosya yazar.",
           ],
           [
             "**Sound:** VoiceTimeMachine keeps the last seconds of a call in memory and writes them only when you save.",
