@@ -138,6 +138,7 @@ pub const KNOWN: &[&str] = &[
     "pin_dms",
     "horizontal_server_list",
     "channel_tabs",
+    "better_folders",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
@@ -155,6 +156,56 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::List,
                 Val::List(Vec::new()),
                 "setting-channel-tabs-bookmarks",
+            ),
+        ],
+        "better_folders" => vec![
+            SettingSpec::new(
+                "sidebar",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-better-folders-sidebar",
+            ),
+            SettingSpec::new(
+                "closeAllFolders",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-folders-close-all",
+            ),
+            SettingSpec::new(
+                "closeAllHomeButton",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-folders-close-all-home",
+            ),
+            SettingSpec::new(
+                "closeOthers",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-folders-close-others",
+            ),
+            SettingSpec::new(
+                "closeServerFolder",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-folders-close-server-folder",
+            ),
+            SettingSpec::new(
+                "forceOpen",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-folders-force-open",
+            ),
+            SettingSpec::new(
+                "keepIcons",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-folders-keep-icons",
+            ),
+            SettingSpec::choice(
+                "showFolderIcon",
+                vec![Val::Int(0), Val::Int(1), Val::Int(2)],
+                Val::Int(1),
+                "setting-better-folders-icon",
             ),
         ],
         "horizontal_server_list" => vec![SettingSpec::choice(
