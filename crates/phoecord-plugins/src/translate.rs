@@ -1162,20 +1162,78 @@ fn fits_message(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= MAX_INLINE_BYTES
 }
 
-/// Render card text without activating Markdown, mentions or automatic links.
-fn inline_card_text(text: &str) -> Option<String> {
-    let text = row_text(text);
-    let mut plain = String::new();
-    for character in text.trim().chars() {
+fn heading(line: &str) -> Option<(&str, &str)> {
+    let (marker, title) = line.split_once(' ')?;
+    matches!(marker, "#" | "##" | "###").then_some((&line[..marker.len() + 1], title))
+}
+
+fn push_plain_inline(out: &mut String, text: &str) {
+    for character in text.chars() {
         if "\\`*_~|[]#>+-.".contains(character) {
-            plain.push('\\');
+            out.push('\\');
         }
-        plain.push(character);
+        out.push(character);
         if matches!(character, '@' | ':' | '<' | '.') {
-            plain.push('\u{200b}');
+            out.push('\u{200b}');
         }
     }
-    fits_message(&plain).then_some(plain)
+}
+
+/// Keep heading markers confirmed by the original. Other card text stays inert.
+fn inline_card_text(original: &str, text: &str) -> Option<String> {
+    let text = row_text(text);
+    let level = |line: &str| heading(line).map(|(marker, _)| marker.len());
+    let keep_headings = original
+        .lines()
+        .filter_map(level)
+        .eq(text.lines().filter_map(level));
+    let mut out = String::new();
+    for line in text.trim().split_inclusive('\n') {
+        if keep_headings && let Some((marker, title)) = heading(line) {
+            out.push_str(marker);
+            push_plain_inline(&mut out, title);
+        } else {
+            push_plain_inline(&mut out, line);
+        }
+    }
+    fits_message(&out).then_some(out)
+}
+
+/// Recover a plain post with headings when the translated lines still match the source layout.
+/// Copy the source's blank lines and accept only headings and broadcast mentions it already had.
+fn restore_heading_layout(
+    original: &str,
+    text: &str,
+    plain_line: impl Fn(&str) -> bool,
+) -> Option<String> {
+    if !original.lines().any(|line| heading(line).is_some()) {
+        return None;
+    }
+    let mut translated = text.lines().filter(|line| !line.trim().is_empty());
+    let mut out = String::new();
+    for line in original.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\r', '\n']);
+        if !content.trim().is_empty() {
+            let next = translated.next()?;
+            if let Some((marker, title)) = heading(content) {
+                let (next_marker, next_title) = heading(next)?;
+                if marker != next_marker || !plain_line(title) || !plain_line(next_title) {
+                    return None;
+                }
+            } else if matches!(content, "@everyone" | "@here") {
+                if content != next {
+                    return None;
+                }
+            } else if !plain_line(content) || !plain_line(next) {
+                return None;
+            }
+            out.push_str(next);
+        } else {
+            out.push_str(content);
+        }
+        out.push_str(&line[content.len()..]);
+    }
+    translated.next().is_none().then_some(out)
 }
 
 /// Restore the original syntax only when each marker is present once and in order.
@@ -1539,10 +1597,8 @@ impl Translate {
             regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)")
                 .expect("static message markup")
         });
-        let plain_paragraphs = |text: &str| {
-            text.lines()
-                .all(|line| plain_text_part(line) && !markup.is_match(line))
-        };
+        let plain_line = |line: &str| plain_text_part(line) && !markup.is_match(line);
+        let plain_paragraphs = |text: &str| text.lines().all(plain_line);
         // Plain paragraphs need no markers. Send the line breaks as text so the
         // provider can keep the layout without having to preserve marker IDs.
         if inline && raw.contains('\n') && plain_paragraphs(raw) {
@@ -1579,14 +1635,17 @@ impl Translate {
         });
         let mut whole = None;
         let result = google(host, &text, from, to).map(|mut tr| {
+            let card = restore_tokens(&tr.text, &prefix, &protected);
             if inline {
-                match restore_markdown(&tr.text, &originals) {
+                let restored = restore_markdown(&tr.text, &originals)
+                    .or_else(|| restore_heading_layout(raw, &card, plain_line));
+                match restored {
                     Some(restored) if fits_message(&restored) => whole = Some(restored),
                     Some(_) => host.log("translate: inline size refused"),
                     None => host.log("translate: inline markup refused"),
                 }
             }
-            tr.text = restore_tokens(&tr.text, &prefix, &protected);
+            tr.text = card;
             tr
         });
         (result, whole)
@@ -1677,7 +1736,7 @@ impl Translate {
         let native = local && rendered.is_some();
         let candidate = rendered.or_else(|| {
             if inline && !own {
-                inline_card_text(&result.as_ref().ok()?.text)
+                inline_card_text(&raw, &result.as_ref().ok()?.text)
             } else {
                 None
             }
@@ -3299,6 +3358,65 @@ mod tests {
         assert_eq!(
             h.dispatched[1].str_at(&["d", "content"]),
             Some(raw.as_str())
+        );
+    }
+
+    #[test]
+    fn a_formatted_post_recovers_its_headings_when_the_provider_drops_blank_line_markers() {
+        let raw = "Hi.\n\n## Heading\nParagraph.\n\n@everyone";
+        let request = "Hi.__PC0____PC1__Heading__PC2__Paragraph.__PC3____PC4__";
+        let result = "Привет.\n## Заголовок\nАбзац.\n__PC4__";
+        let expected = "Привет.\n\n## Заголовок\nАбзац.\n\n@everyone";
+        for automatic in [true, false] {
+            let (model, p) = with_model();
+            model.show_in_rows();
+            let reply =
+                serde_json::json!({"translation":result, "sourceLanguage":"en"}).to_string();
+            let mut host = Rec::default().answer_fetch(
+                "GET",
+                &url("auto", "en", &encode_component(request)),
+                200,
+                &reply,
+            );
+            host.settings
+                .insert("replaceText".into(), Val::Bool(automatic));
+            let source = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+            gateway(&p, &mut host, "MESSAGE_CREATE", &source);
+            click(&p, &mut host, 5);
+            if !automatic {
+                assert!(host.dispatched.is_empty());
+                p.on_event(
+                    &mut host,
+                    Event::Ui(UiEvent::MenuAction {
+                        entry: MENU_SHOW_INLINE,
+                        channel_id: 8,
+                        message_id: 5,
+                    }),
+                );
+            }
+            assert_eq!(host.dispatched[0].str_at(&["d", "content"]), Some(expected));
+            assert_eq!(host.fetch_calls.len(), 1);
+        }
+    }
+
+    #[test]
+    fn manual_inline_preserves_only_headings_confirmed_by_the_source() {
+        let original = "## Heading\nOne paragraph.";
+        let card = "## Заголовок\nДва\nабзаца";
+        assert_eq!(inline_card_text(original, card).as_deref(), Some(card));
+        assert!(
+            inline_card_text("No heading", card)
+                .unwrap()
+                .starts_with("\\#\\# ")
+        );
+        let extra = "## Заголовок\n## Лишний заголовок";
+        assert!(
+            inline_card_text(original, extra)
+                .unwrap()
+                .starts_with("\\#\\# ")
+        );
+        assert!(
+            restore_heading_layout(original, "## Заголовок\n@everyone", plain_text_part).is_none()
         );
     }
 
