@@ -7382,8 +7382,13 @@ pub static BACKGROUND_ON: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 
 /// The built-in plugins that put a button in the title bar (`MenuKind::TitleBar`, #541): the
 /// surface is registered only while one is on at start. QuestMaster's opens its window.
-/// CollapsibleUI's is the loader's own, with a menu.
-const TITLE_BAR_PLUGINS: &[&str] = &["rmcord", "quest_master", COLLAPSIBLE_UI];
+/// CollapsibleUI's is the loader's own, with a menu. ChannelTabs' are its bookmarks.
+const TITLE_BAR_PLUGINS: &[&str] = &[
+    "rmcord",
+    "quest_master",
+    COLLAPSIBLE_UI,
+    phoecord_plugins::channel_tabs::PLUGIN_ID,
+];
 
 const COLLAPSIBLE_UI: &str = phoecord_plugins::collapsible_ui::PLUGIN_ID;
 

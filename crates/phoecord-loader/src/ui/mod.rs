@@ -40,6 +40,7 @@ pub mod avatar_zoom;
 #[cfg(feature = "dll")]
 pub mod backup;
 #[cfg(feature = "dll")]
+pub mod bookmark_bar;
 pub mod call_timer;
 /// The chat bar buttons plugins add, and which are switched off.
 pub mod chat_buttons;

@@ -15,6 +15,9 @@
 //! row sits in the title bar's empty left part, right of the toolbox's place
 //! ([`crate::ui::toolbox::LEFT`]), so the two never cover each other.
 //!
+//! ChannelTabs' bar of bookmarks stands in the same row, after the buttons: drawn from
+//! `config.toml` ([`crate::ui::bookmark_bar`]), its clicks sent as entries of that plugin.
+//!
 //! Needs the element, text, style (with its layout) and click functions; without one the surface
 //! stays off and the log says which. **Not run on Phoenix**: where the row lands on Stable
 //! 2.0.101321 is only known on a running client.
@@ -28,8 +31,11 @@ use crate::hooks::menu_sink::{Item, MenuSink};
 use crate::hooks::pending_redraw::PendingRedraws;
 use crate::hooks::style::{Align, Direction, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
+use crate::ui::bookmark_bar;
 use crate::ui::kit::{Node, Press, Tone};
 use phoecord_core::MenuKind;
+use phoecord_plugins::channel_tabs;
+use phoecord_transport::config::Paths;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -43,6 +49,9 @@ pub const MAX_BUTTONS: usize = 4;
 
 /// The click key of CollapsibleUI's button, past the plugins' own.
 const PANELS_KEY: usize = MAX_BUTTONS;
+
+/// The click key of the bookmark bar's first button; its others follow.
+const BOOKMARK_KEYS: usize = PANELS_KEY + 1;
 
 /// How often the buttons are asked for, and the title bar rendered again.
 const REFRESH: Duration = Duration::from_secs(3);
@@ -78,6 +87,8 @@ pub fn buttons_of(items: Vec<Item>) -> Vec<Button> {
     items
         .into_iter()
         .filter(|i| MenuKind::from_name(&i.menu) == Some(MenuKind::TitleBar))
+        // Its entries are the bookmarks' clicks, drawn from the settings.
+        .filter(|i| i.plugin != channel_tabs::PLUGIN_ID)
         .take(MAX_BUTTONS)
         .map(|i| Button {
             plugin: i.plugin,
@@ -107,33 +118,46 @@ pub struct TitleButtons {
     sink: Option<Arc<dyn MenuSink>>,
     shown: Shown,
     buttons: RwLock<Vec<Button>>,
+    /// ChannelTabs' bookmarks; `None` while it draws no bar.
+    bookmarks: RwLock<Option<Vec<channel_tabs::Bookmark>>>,
+    config: bookmark_bar::Follower,
     log: Option<LogFn>,
 }
 
 impl TitleButtons {
     /// Buttons of `sink`'s entries (call [`TitleButtons::refresh`] or [`TitleButtons::start`] to
-    /// fill them); `shown` gives a click its channel.
+    /// fill them); `shown` gives a click its channel. No config is followed: no
+    /// bookmarks.
     pub fn new(sink: Option<Arc<dyn MenuSink>>, shown: Shown) -> Arc<TitleButtons> {
-        Arc::new(TitleButtons {
-            sink,
-            shown,
-            buttons: RwLock::new(Vec::new()),
-            log: None,
-        })
+        TitleButtons::with(sink, shown, bookmark_bar::Follower::default(), None)
     }
 
-    /// As [`TitleButtons::new`], saying each click in `log`.
+    /// As [`TitleButtons::new`], with the bookmarks of `config.toml` and saying each click in
+    /// `log`.
     pub fn logged(sink: Option<Arc<dyn MenuSink>>, shown: Shown, log: LogFn) -> Arc<TitleButtons> {
+        let config = bookmark_bar::Follower::of(Paths::resolve().config);
+        TitleButtons::with(sink, shown, config, Some(log))
+    }
+
+    fn with(
+        sink: Option<Arc<dyn MenuSink>>,
+        shown: Shown,
+        config: bookmark_bar::Follower,
+        log: Option<LogFn>,
+    ) -> Arc<TitleButtons> {
         Arc::new(TitleButtons {
             sink,
             shown,
             buttons: RwLock::new(Vec::new()),
-            log: Some(log),
+            bookmarks: RwLock::default(),
+            config,
+            log,
         })
     }
 
     /// Asks the sink for the buttons. May block (IPC): never on the UI thread.
     pub fn refresh(&self) {
+        self.read_bookmarks();
         let Some(sink) = &self.sink else { return };
         // A failed ask keeps what is shown, so the buttons do not blink.
         let Some(items) = sink.try_items() else {
@@ -144,6 +168,14 @@ impl TitleButtons {
         if *buttons != now {
             *buttons = now;
         }
+    }
+
+    fn read_bookmarks(&self) {
+        let bar = self.config.look();
+        *self
+            .bookmarks
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = bar;
     }
 
     /// Refreshes the buttons now and every few seconds, on a thread of its own; `false` when it
@@ -172,12 +204,55 @@ impl TitleButtons {
         crate::hooks::collapsible_ui::title_button(PANELS_KEY)
             .into_iter()
             .chain(buttons.iter().enumerate().map(|(i, b)| node(i, b)))
+            .chain(self.bookmark_nodes())
             .collect()
+    }
+
+    fn bookmark_nodes(&self) -> Vec<Node> {
+        let bar = self
+            .bookmarks
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        bar.as_ref().map_or_else(Vec::new, |bar| {
+            bookmark_bar::nodes(bar, (self.shown)(), BOOKMARK_KEYS)
+        })
+    }
+
+    /// A click on the bookmark bar: the plugin opens the channel, or keeps the one on screen.
+    fn press_bookmark(self: &Arc<Self>, key: usize) {
+        // The star is key 0, so there is one more button than there are bookmarks.
+        let last = self
+            .bookmarks
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(Vec::len);
+        if last.is_none_or(|last| key > last) {
+            return;
+        }
+        let (Some(entry), Some(sink)) = (bookmark_bar::entry(key), self.sink.clone()) else {
+            return;
+        };
+        let click = MenuClick::TitleBar {
+            channel_id: (self.shown)(),
+        };
+        let me = self.clone();
+        // The plugin may ask Discord for the channel's name: never on the UI thread.
+        let _ = std::thread::Builder::new()
+            .name("phoecord-bookmark".into())
+            .spawn(move || {
+                sink.click(channel_tabs::PLUGIN_ID, &entry, click);
+                me.read_bookmarks();
+                crate::hooks::element_rules::refresh::want_frame();
+            });
     }
 
     /// The click of `key` (less [`TITLE_BAR_KEYS`]): delivered to the plugin on a thread of its
     /// own.
-    pub fn press(&self, key: usize) {
+    pub fn press(self: &Arc<Self>, key: usize) {
+        if let Some(key) = key.checked_sub(BOOKMARK_KEYS) {
+            return self.press_bookmark(key);
+        }
         if key == PANELS_KEY {
             return crate::hooks::collapsible_ui::toggle_menu();
         }
@@ -606,6 +681,33 @@ mod tests {
         );
         assert_eq!(click.kind(), MenuKind::TitleBar);
         buttons.press(9);
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+
+        // With a bar: the star, a bookmark, and nothing past the last one.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let text = "[plugins.channel_tabs]\nenabled = true\nbookmarks = [\"1/2/a\"]\n";
+        std::fs::write(&path, text).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let sink: Arc<dyn MenuSink> = Arc::new(Spy(Mutex::new(tx)));
+        let config = bookmark_bar::Follower::of(path);
+        let buttons = TitleButtons::with(Some(sink), || Some(9), config, None);
+        buttons.refresh();
+        assert_eq!(
+            buttons.now().len(),
+            4,
+            "two buttons, the star and a bookmark"
+        );
+        let pressed = [
+            (BOOKMARK_KEYS, channel_tabs::TOGGLE.to_owned()),
+            (BOOKMARK_KEYS + 1, channel_tabs::entry_of(0)),
+        ];
+        for (key, id) in pressed {
+            buttons.press(key);
+            let (plugin, entry, _) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!((plugin.as_str(), entry), (channel_tabs::PLUGIN_ID, id));
+        }
+        buttons.press(BOOKMARK_KEYS + 2);
         assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
     }
 }
