@@ -505,7 +505,13 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                 crate::hooks::toolbar::activate();
             }
             #[cfg(target_arch = "x86_64")]
-            crate::hooks::sidebar_widths::installed();
+            {
+                crate::hooks::sidebar_widths::installed();
+                if views.contains(&"server_list") {
+                    crate::hooks::folder_column::installed();
+                    crate::hooks::folder_column::report(log);
+                }
+            }
             // A plugin may open a window only once the root view's render is wrapped.
             if views.contains(&crate::found::View::App.signature()) {
                 crate::ui::modal::set_available(true);

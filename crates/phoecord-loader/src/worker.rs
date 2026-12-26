@@ -244,6 +244,7 @@ pub fn rail_wanted() -> bool {
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     RAIL_PLUGINS.iter().any(|id| config.is_enabled(id))
         || crate::hooks::server_row::configured(&config).is_some()
+        || crate::hooks::folder_column::configured(&config).is_some()
 }
 
 /// The plugin buttons under Home in the server list (2.4.24): the two detours of
@@ -366,6 +367,7 @@ pub fn rail_surface(
         return false;
     }
     server_row_surface(set, scan, base, builders, log);
+    folder_column_surface(set, scan, base, builders, log);
     true
 }
 
@@ -431,6 +433,70 @@ fn server_row_surface(
         let _ = set.roll_back(before);
         server_row::not_prepared();
         log.log(&format!("server row: off ({e})"));
+    }
+}
+
+/// An open folder's own column beside the server list (BetterFolders), and its settings that open
+/// and close folders: prepared in `set` after the list's detours, on which both rest. Without the
+/// column's own a folder opens in the list; without the folder's click only those settings do
+/// nothing.
+#[cfg(target_arch = "x86_64")]
+fn folder_column_surface(
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    builders: crate::hooks::element::Builders,
+    log: &Logger,
+) {
+    use crate::hooks::folder_column::{self, PLUGIN, Rules};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(settings) = folder_column::configured(&config) else {
+        return;
+    };
+    if crate::hooks::skip::skipped(PLUGIN) {
+        return log.log(&format!("{PLUGIN}: off (skipped)"));
+    }
+    let Some(targets) = scan.structural.map(|s| &s.targets) else {
+        return log.log(&format!("{PLUGIN}: off (no structural locators)"));
+    };
+    let mut list = match &targets.server_row {
+        Ok(list) => list.clone(),
+        Err(e) => return log.log(&format!("{PLUGIN}: off ({e})")),
+    };
+    list.folders.contains += base;
+    list.area += base;
+    list.transition += base;
+    let in_row = crate::hooks::server_row::configured(&config).is_some();
+    if in_row && settings.sidebar {
+        log.log(&format!(
+            "{PLUGIN}: no column, HorizontalServerList shows an open folder's servers beside it"
+        ));
+    }
+    let rules = match (&targets.folder_switch, &targets.open_server) {
+        (Ok(switch), Ok(open)) => Some(Rules {
+            switch: phoecord_sigs::locate::folder_switch::FolderSwitch {
+                toggle: switch.toggle + base,
+                ..*switch
+            },
+            open_server: open.field,
+        }),
+        (Err(e), _) | (_, Err(e)) => {
+            if settings.has_rules() {
+                log.log(&format!(
+                    "{PLUGIN}: folders do not open and close by themselves ({e})"
+                ));
+            }
+            None
+        }
+    };
+    let column = settings.sidebar && !in_row && builders.styling.is_some();
+    let before = set.len();
+    // SAFETY: each address is the structural locators' match for that function in this image.
+    if let Err(e) = unsafe { folder_column::prepare(set, &list, rules, builders, settings, column) }
+    {
+        let _ = set.roll_back(before);
+        log.log(&format!("{PLUGIN}: off ({e})"));
     }
 }
 
