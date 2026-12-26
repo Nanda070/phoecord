@@ -118,8 +118,8 @@ export function startScene(canvas: HTMLCanvasElement): void {
     r.draw(clock, {
       form,
       x: mix(place.x, 0, rise),
-      y: mix(place.y + past * 1.1, 1 - 2 * (top / h + 0.215), rise),
-      size: mix(place.size, Math.min(0.155, (innerWidth / h) * 0.17), rise),
+      y: mix(place.y + past * 1.1, 1 - 2 * (top / h + 0.185), rise),
+      size: mix(place.size, Math.min(0.13, (innerWidth / h) * 0.17), rise),
       yaw: eye.yaw + Math.sin(clock * 0.5) * 0.14,
       pitch: eye.pitch,
       beat: 1,

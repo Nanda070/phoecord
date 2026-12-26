@@ -70,7 +70,7 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
       <a href={page(guidePath(lang))}>{s.homeGuides.all} →</a>
     </div>
     <ul class="guide-rows">
-      {GUIDES[lang].slice(0, 9).map((g) => (
+      {GUIDES[lang].slice(0, 3).map((g) => (
         <li><a href={page(guidePath(lang, g.slug))}><b>{g.title}</b><span>{g.lead}</span></a></li>
       ))}
     </ul>
@@ -79,15 +79,10 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
   <section class="reborn" data-reborn>
     <h2>{s.reborn.title}</h2>
     <p>{s.reborn.text}</p>
-    <a class="btn btn-primary btn-lg" data-burn data-os-name {...names} href={download}>{s.hero.download}</a>
-  </section>
-
-  <section class="community">
-    <div>
-      <h2>{s.community.title}</h2>
-      <p>{s.community.text}</p>
+    <div class="cta">
+      <a class="btn btn-primary btn-lg" data-burn data-os-name {...names} href={download}>{s.hero.download}</a>
+      <a class="btn btn-ghost btn-lg" href={DISCORD} rel="noopener">{s.community.button}</a>
     </div>
-    <a class="btn btn-light" href={DISCORD} rel="noopener">{s.community.button}</a>
   </section>
 </div>
 

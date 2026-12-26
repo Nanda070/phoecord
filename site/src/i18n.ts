@@ -68,7 +68,6 @@ const en = {
   highlights: { title: "Popular plugins", all: "See all plugins" },
   homeGuides: { title: "Where to start", all: "All guides" },
   community: {
-    title: "Join the community",
     text: "Get help, share themes and plugins, follow development and vote on what comes next.",
     button: "Join our Discord",
   },
@@ -271,7 +270,6 @@ const ru: typeof en = {
   highlights: { title: "Популярные плагины", all: "Все плагины" },
   homeGuides: { title: "С чего начать", all: "Все инструкции" },
   community: {
-    title: "Присоединяйтесь к сообществу",
     text: "Помощь, темы и плагины от других пользователей, новости разработки и голосования за то, что делать дальше.",
     button: "Зайти в наш Discord",
   },
@@ -474,7 +472,6 @@ const tr: typeof en = {
   highlights: { title: "Popüler eklentiler", all: "Tüm eklentiler" },
   homeGuides: { title: "Nereden başlamalı", all: "Tüm rehberler" },
   community: {
-    title: "Topluluğa katıl",
     text: "Yardım al, tema ve eklenti paylaş, geliştirmeyi takip et, sırada ne olacağına oy ver.",
     button: "Discord sunucumuza katıl",
   },

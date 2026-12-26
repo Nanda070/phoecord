@@ -194,9 +194,18 @@ body:not(:has(.phoenix))::before {
 .spark::after { content: ""; position: absolute; right: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--flame-3); box-shadow: 0 0 12px var(--flame-1); }
 .wire-foot { margin: 14px 0 0; color: var(--muted); font-size: 15px; }
 
+/* On a wide screen the words stand beside the figure. */
+@media (min-width: 1024px) {
+  .proxy { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 9fr); gap: 48px; align-items: center; }
+  .proxy .proxy-head { margin: 0; }
+  .proxy .proxy-head h2 { font-size: clamp(34px, 3.9vw, 54px); }
+  .proxy .wire { padding: 20px 28px 18px; }
+  .proxy .lane { min-height: 90px; }
+}
+
 /* ---------- Sections ---------- */
 .section { padding: 104px 0 0; }
-.home-rest .section { padding-top: 88px; }
+.home-rest .section { padding-top: 76px; }
 .sec-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
 .sec-head h2 { font-size: clamp(30px, 4vw, 54px); line-height: 1.08; font-weight: 700; letter-spacing: -.03em; }
 .sec-head a { font-weight: 600; white-space: nowrap; }
@@ -226,25 +235,17 @@ body:not(:has(.phoenix))::before {
 /* ---------- Home: the popular plugins, each doing its thing ---------- */
 .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
 .bento .plugin { grid-column: span 2; padding: 0 26px 24px; border-radius: var(--r-panel); }
-.bento .plugin:nth-child(1) { grid-column: span 4; }
-.bento .plugin:nth-child(6) { grid-column: 1 / -1; }
-/* The last one lies down: the link on the left, the words beside it. */
-@media (min-width: 1024px) {
-  .bento .plugin:nth-child(6) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); column-gap: 32px; min-height: 0; padding-block: 22px; }
-  .bento .plugin:nth-child(6) .demo { grid-row: 1 / span 3; min-height: 0; padding: 0; }
-  .bento .plugin:nth-child(6) .d-url { font-size: clamp(26px, 5.4vw, 76px); }
-}
 .bento .plugin h3 { font-size: 23px; letter-spacing: -.015em; }
-.demo { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 178px; padding: 20px 0 14px; }
+.demo { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 158px; padding: 16px 0 10px; }
 .demo code { font: 500 17px/1.4 var(--mono); }
 .bento .demo p { margin: 0; color: var(--text); }
-.d-msg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 9px 16px; border-radius: var(--r-control); font-size: 18px; }
+.d-msg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 5px 12px; border-radius: var(--r-control); font-size: 18px; }
 .d-msg b { color: var(--link); font-weight: 600; }
 .d-deleted { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .bento .demo .d-deleted { color: var(--danger); }
 .d-msg i { margin-left: auto; color: var(--muted); font-size: 15px; font-style: normal; }
 .d-req { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--flame-1); }
-.demo .d-url { font-size: clamp(26px, 6.4vw, 96px); line-height: 1.1; letter-spacing: -.04em; color: var(--text); overflow-wrap: anywhere; }
+.demo .d-url { font-size: clamp(26px, 2.9vw, 38px); line-height: 1.1; letter-spacing: -.04em; color: var(--text); overflow-wrap: anywhere; }
 .d-url s { color: var(--flame-1); text-decoration: none; opacity: .28; }
 .d-typing { display: flex; align-items: center; gap: 14px; }
 .d-typing span { display: inline-flex; gap: 7px; padding: 15px 16px; border-radius: 999px; background: var(--raised-hover); }
@@ -252,7 +253,7 @@ body:not(:has(.phoenix))::before {
 .d-typing s { color: var(--muted); text-decoration-color: var(--flame-1); }
 .d-emoji { display: flex; align-items: center; gap: 26px; }
 .d-emoji code { padding: 8px 14px; border-radius: 10px; background: var(--raised-hover); color: var(--muted); }
-.d-emoji img { width: 96px; height: 96px; border-radius: 22px; }
+.d-emoji img { width: 84px; height: 84px; border-radius: 22px; }
 .d-people { display: grid; gap: 8px; max-width: 300px; margin: 0; padding: 0; list-style: none; }
 .d-people li { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-radius: 10px; background: var(--raised-hover); }
 .d-people svg { width: 24px; height: 24px; fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -263,10 +264,11 @@ body:not(:has(.phoenix))::before {
 .guide-rows b { color: var(--text); font-size: 20px; font-weight: 600; transition: color .18s var(--ease-out); }
 .guide-rows a:hover { background: var(--raised); color: var(--muted); }
 .guide-rows a:hover b { color: var(--flame-3); }
-.reborn { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: calc(72vh / .8); padding-bottom: 48px; text-align: center; }
+.reborn { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: calc(62vh / .8); padding-bottom: 0; text-align: center; }
 /* Without the fire no bird rises here: its picture stands above the words, faded into the page. */
 :root:not(:has(.phoenix.on:not(.off))) .reborn { min-height: 0; }
 :root:not(:has(.phoenix.on:not(.off))) .reborn::before { content: ""; width: min(560px, 100%); aspect-ratio: 1; margin-bottom: -12px; background: url("/phoenix-tall.webp") top / 100% auto no-repeat; mask-image: radial-gradient(closest-side, #000 62%, transparent); }
+.reborn .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .reborn p { max-width: 32em; margin: 16px 0 28px; color: color-mix(in srgb, var(--text) 78%, var(--muted)); font-size: 19.5px; text-wrap: balance; }
 .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-top: auto; color: var(--muted); font-size: 14.4px; }
 .st { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
@@ -276,12 +278,7 @@ body:not(:has(.phoenix))::before {
 .st.planned { color: var(--link); }
 .st.na, .st.replaced { color: var(--muted); }
 
-/* ---------- Community (Discord) ---------- */
-.community { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: center; margin-top: 40px; padding: 48px 52px; border-radius: 24px; background: var(--discord); }
-.community::after { content: ""; position: absolute; right: -60px; top: -80px; width: 340px; height: 340px; border-radius: 50%; background: radial-gradient(circle, var(--link-haze), transparent 65%); }
-.community > * { position: relative; z-index: 1; }
-.community h2 { font-size: clamp(24px, 2.8vw, 34px); color: var(--on-discord); }
-.community p { max-width: 34em; margin: 10px 0 0; color: var(--on-discord-muted); }
+/* ---------- The light button on Discord's blue ---------- */
 .btn-light { background: var(--on-discord); color: var(--discord-ink); }
 .btn-light:hover { color: var(--discord-ink); transform: translateY(-1px); }
 
@@ -674,7 +671,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .menu { display: block; margin-left: auto; }
   .hero-words { margin: auto 0 0; }
   .bento .plugin:nth-child(n) { grid-column: span 3; }
-  .bento .plugin:nth-child(1), .bento .plugin:nth-child(6) { grid-column: span 6; }
   .plugin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .catalogue { grid-template-columns: minmax(0, 1fr); }
   .side { display: none; }
@@ -745,8 +741,6 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .sec-head { flex-direction: column; align-items: start; gap: 8px; margin-bottom: 24px; }
   .plugin-grid, .catalogue .plugin-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .plugin { min-height: 0; }
-  .community { grid-template-columns: minmax(0, 1fr); padding: 32px 24px; margin-top: 72px; }
-  .community::after { right: -160px; top: auto; bottom: -200px; }
   .page-head { padding: 36px 0 20px; }
   .page-head-tall { padding: 64px 0 28px; }
   .page-head h1 { font-size: 41.4px; }
