@@ -13,8 +13,9 @@
 //! **Bookmarks.** The client has none. They are kept in the setting `bookmarks`, one text per
 //! bookmark: `<server or @me>/<channel>/<name>` ([`Bookmark`]). "Bookmark" in a channel's menu adds
 //! the channel or takes it out; the bar's first button does the same for the channel on screen, a
-//! direct message too. The loader draws the bar; a click on a bookmark comes back as the title bar
-//! entry [`entry_of`] its place and opens the channel with `Host::open_link_in_client`.
+//! direct message too. The loader draws the bar under the tabs; a click on a bookmark comes back
+//! as the title bar entry [`entry_of`] its place and opens the channel with
+//! `Host::open_link_in_client`.
 //!
 //! `[plugins.channel_tabs]`, off by default; `bookmarkBar`, on; `bookmarks`, empty.
 

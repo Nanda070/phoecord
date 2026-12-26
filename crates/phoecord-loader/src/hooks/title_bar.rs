@@ -191,7 +191,9 @@ impl TitleButtons {
 
     /// Asks the sink for the buttons. May block (IPC): never on the UI thread.
     pub fn refresh(&self) {
-        self.read_bookmarks();
+        if self.read_bookmarks() && self.log.is_some() {
+            element_rules::refresh::want_frame();
+        }
         let Some(sink) = &self.sink else { return };
         // A failed ask keeps what is shown, so the buttons do not blink.
         let Some(items) = sink.try_items() else {
