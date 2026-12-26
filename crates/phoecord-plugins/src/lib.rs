@@ -1865,6 +1865,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/volume_booster.ftl"),
     ),
     (
+        "volume_booster",
+        "id",
+        include_str!("../i18n/id/volume_booster.ftl"),
+    ),
+    (
         "voice_download",
         "en",
         include_str!("../i18n/en/voice_download.ftl"),
@@ -3970,6 +3975,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/voice_rejoin.ftl"),
     ),
     (
+        "voice_rejoin",
+        "id",
+        include_str!("../i18n/id/voice_rejoin.ftl"),
+    ),
+    (
         "wait_for_slot",
         "en",
         include_str!("../i18n/en/wait_for_slot.ftl"),
@@ -3995,6 +4005,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/wait_for_slot.ftl"),
     ),
     (
+        "wait_for_slot",
+        "id",
+        include_str!("../i18n/id/wait_for_slot.ftl"),
+    ),
+    (
         "voice_time_machine",
         "en",
         include_str!("../i18n/en/voice_time_machine.ftl"),
@@ -4018,6 +4033,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_time_machine",
         "tr",
         include_str!("../i18n/tr/voice_time_machine.ftl"),
+    ),
+    (
+        "voice_time_machine",
+        "id",
+        include_str!("../i18n/id/voice_time_machine.ftl"),
     ),
     (
         "voice_chat_double_click",
@@ -4163,6 +4183,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "web_screen_share",
         "tr",
         include_str!("../i18n/tr/web_screen_share.ftl"),
+    ),
+    (
+        "web_screen_share",
+        "id",
+        include_str!("../i18n/id/web_screen_share.ftl"),
     ),
     (
         "stream_codec_selector",
@@ -4524,6 +4549,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "write_uppercase",
         "tr",
         include_str!("../i18n/tr/write_uppercase.ftl"),
+    ),
+    (
+        "write_uppercase",
+        "id",
+        include_str!("../i18n/id/write_uppercase.ftl"),
     ),
     (
         "staff_tags",
