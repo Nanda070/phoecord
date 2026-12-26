@@ -493,4 +493,80 @@ export const ru: Guide[] = [
       { q: "Где история правок?", a: "За ссылкой «History» у изменённого сообщения. В настройках можно показывать её сразу под сообщением." },
     ],
   },
+  {
+    slug: "discord-phoenix-plugins",
+    title: "Плагины для Discord Phoenix: какие есть",
+    description: "Плагины для Discord Phoenix по задачам: удалённые сообщения, приватность, эмодзи, голос и ЛС. Как включить плагин и каким нужен перезапуск.",
+    lead: "Своих плагинов в Phoenix нет, их добавляет PhoeCord. Вот самые полезные, по тому, что вам нужно.",
+    sections: [
+      {
+        title: "Читать и фильтровать сообщения",
+        blocks: [
+          { p: "Каждое название ведёт на страницу плагина с настройками. В [полном списке](/ru/plugins) есть все плагины и фильтры." },
+          { restart: true, plugins: [
+            { name: "MessageLogger", note: "[Подробнее об удалённых сообщениях](/ru/guides/messagelogger-discord-phoenix)" },
+            { name: "Translate", note: "Текст уходит в Google Переводчик" },
+            { name: "MessageLinkEmbeds" },
+            { name: "BlockKeywords" },
+            { name: "ShowHiddenChannels", note: "Названия скрытых каналов Discord не присылает" },
+          ] },
+        ],
+      },
+      {
+        title: "Приватность",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "NoTrack", note: "Включён сразу" },
+            { name: "SilentTyping" },
+            { name: "ClearURLs" },
+            { name: "AnonymiseFileNames" },
+          ] },
+        ],
+      },
+      {
+        title: "Эмодзи, голос и музыка",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "FakeNitro", note: "Другие видят ссылку или картинку. Качество стрима: Windows" },
+            { name: "VoiceMessages", note: "Запись с микрофона: Windows" },
+            { name: "CallTimer", note: "Время других людей: только Windows" },
+            { name: "VolumeBooster", note: "Больше 200 %: только Windows" },
+            { name: "SpotifyControls" },
+          ] },
+        ],
+      },
+      {
+        title: "ЛС, серверы и окно",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "PinDMs", note: "С категориями" },
+            { name: "ChannelTabs", note: "[Вкладки каналов и закладки](/ru/guides/discord-phoenix-channel-tabs)" },
+            { name: "KeywordNotify" },
+            { name: "ImageZoom", note: "В Linux: отдельное окно" },
+            { name: "HideNitroClutter", note: "Что именно скрывается, зависит от системы" },
+            { name: "CollapsibleUI", note: "Windows и Linux" },
+          ] },
+        ],
+      },
+      {
+        title: "Как включить плагин",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[Скачайте PhoeCord](/ru/download), установите и откройте Discord ярлыком **Discord Phoenix (PhoeCord)**.",
+            "Зайдите в настройки Discord, в конце списка найдите раздел PhoeCord и откройте **{phoenix-sidebar-plugins}**.",
+            "Найдите плагин и включите его. Шестерёнка открывает его настройки.",
+            "Если в таблице сказано, что нужен перезапуск, полностью закройте Discord, в том числе в трее, и откройте снова.",
+          ] },
+          { p: "Те же переключатели есть в окне PhoeCord на вкладке **{gui-tab-plugins}**. Переходите с другого мода? Смотрите про [Vencord](/ru/guides/vencord-for-discord-phoenix) и [BetterDiscord](/ru/guides/betterdiscord-on-discord-phoenix)." },
+          { p: "Таблицы про компьютер. Какие плагины работают на Android, описано в [PhoeCord на Android](/ru/guides/phoecord-android), а отличия на Mac в [Discord Phoenix на Mac](/ru/guides/discord-phoenix-mac)." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Плагины бесплатные?", a: "Да. PhoeCord и плагины, которые идут вместе с ним, бесплатны." },
+      { q: "Плагины включены после установки?", a: "Только несколько, например NoTrack. Остальные вы включаете сами." },
+      { q: "Можно ставить чужие плагины?", a: "Да, в собственном формате PhoeCord: из каталога, из файла или по ссылке. Userplugins из Vencord не запускаются. См. [как написать плагин](/ru/wiki/plugin-dev)." },
+    ],
+  },
 ];

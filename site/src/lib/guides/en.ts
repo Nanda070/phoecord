@@ -493,4 +493,80 @@ export const en: Guide[] = [
       { q: "Where is the edit history?", a: "Behind the \"History\" link on the edited message. In the settings you can put it under the message instead." },
     ],
   },
+  {
+    slug: "discord-phoenix-plugins",
+    title: "Discord Phoenix plugins: what you can add",
+    description: "Plugins for Discord Phoenix by what you want to do: deleted messages, privacy, emoji, voice and DMs. How to turn one on and which need a restart.",
+    lead: "Phoenix has no plugins of its own to install. PhoeCord adds them. Here are some of the most useful ones, by what you want to do.",
+    sections: [
+      {
+        title: "Read and filter messages",
+        blocks: [
+          { p: "Every name opens the plugin's page with its settings. The [full list](/plugins) has all of them, with filters." },
+          { restart: true, plugins: [
+            { name: "MessageLogger", note: "[More about deleted messages](/guides/messagelogger-discord-phoenix)" },
+            { name: "Translate", note: "Text goes to Google Translate" },
+            { name: "MessageLinkEmbeds" },
+            { name: "BlockKeywords" },
+            { name: "ShowHiddenChannels", note: "Discord does not send the names of hidden channels" },
+          ] },
+        ],
+      },
+      {
+        title: "Privacy",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "NoTrack", note: "On from the start" },
+            { name: "SilentTyping" },
+            { name: "ClearURLs" },
+            { name: "AnonymiseFileNames" },
+          ] },
+        ],
+      },
+      {
+        title: "Emoji, voice and music",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "FakeNitro", note: "Others see a link or a picture. Stream quality: Windows" },
+            { name: "VoiceMessages", note: "Recording from the microphone: Windows" },
+            { name: "CallTimer", note: "Times of other people: Windows only" },
+            { name: "VolumeBooster", note: "Above 200%: Windows only" },
+            { name: "SpotifyControls" },
+          ] },
+        ],
+      },
+      {
+        title: "DMs, servers and the window",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "PinDMs", note: "With categories" },
+            { name: "ChannelTabs", note: "[Channel tabs and bookmarks](/guides/discord-phoenix-channel-tabs)" },
+            { name: "KeywordNotify" },
+            { name: "ImageZoom", note: "On Linux: a separate zoom window" },
+            { name: "HideNitroClutter", note: "What is hidden depends on the system" },
+            { name: "CollapsibleUI", note: "Windows and Linux" },
+          ] },
+        ],
+      },
+      {
+        title: "Turn a plugin on",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[Download PhoeCord](/download), install it and open Discord with the **Discord Phoenix (PhoeCord)** shortcut.",
+            "Go to Discord's settings, find PhoeCord's section at the end of the list and open **{phoenix-sidebar-plugins}**.",
+            "Find the plugin and switch it on. The cog opens its settings.",
+            "If the table says it needs a restart, close Discord completely, also in the tray, and open it again.",
+          ] },
+          { p: "The same switches are on the **{gui-tab-plugins}** tab of the PhoeCord window. Coming from another mod? See [Vencord](/guides/vencord-for-discord-phoenix) or [BetterDiscord](/guides/betterdiscord-on-discord-phoenix)." },
+          { p: "The tables are about the desktop. Which plugins work on Android is in [PhoeCord on Android](/guides/phoecord-android), and Mac differences are in [Discord Phoenix on a Mac](/guides/discord-phoenix-mac)." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Are the plugins free?", a: "Yes. PhoeCord and the plugins that come with it are free." },
+      { q: "Are plugins on after installing?", a: "Only a few, such as NoTrack. You switch on the others yourself." },
+      { q: "Can I install other people's plugins?", a: "Yes, in PhoeCord's own format: from the catalogue, a file or a link. Vencord userplugins do not run. See [writing a plugin](/wiki/plugin-dev)." },
+    ],
+  },
 ];

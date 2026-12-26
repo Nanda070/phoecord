@@ -494,4 +494,80 @@ export const tr: Guide[] = [
       { q: "Düzenleme geçmişi nerede?", a: "Düzenlenen mesajdaki \"Geçmiş\" bağlantısının arkasında. Ayarlardan doğrudan mesajın altında gösterebilirsin." },
     ],
   },
+  {
+    slug: "discord-phoenix-plugins",
+    title: "Discord Phoenix eklentileri: neler var",
+    description: "İhtiyacına göre Discord Phoenix eklentileri: silinen mesajlar, gizlilik, emoji, ses ve DM'ler. Eklenti nasıl açılır, hangileri yeniden başlatma ister.",
+    lead: "Phoenix'in kendi eklentisi yok; eklentileri PhoeCord getirir. İşte ne yapmak istediğine göre en işe yarayanlardan bazıları.",
+    sections: [
+      {
+        title: "Mesajları okumak ve süzmek",
+        blocks: [
+          { p: "Her ad, eklentinin ayarlarıyla birlikte kendi sayfasını açar. [Tam listede](/tr/plugins) hepsi filtrelerle durur." },
+          { restart: true, plugins: [
+            { name: "MessageLogger", note: "[Silinen mesajlar hakkında daha fazlası](/tr/guides/messagelogger-discord-phoenix)" },
+            { name: "Translate", note: "Metin Google Çeviri'ye gider" },
+            { name: "MessageLinkEmbeds" },
+            { name: "BlockKeywords" },
+            { name: "ShowHiddenChannels", note: "Discord gizli kanalların adlarını göndermez" },
+          ] },
+        ],
+      },
+      {
+        title: "Gizlilik",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "NoTrack", note: "Baştan açık" },
+            { name: "SilentTyping" },
+            { name: "ClearURLs" },
+            { name: "AnonymiseFileNames" },
+          ] },
+        ],
+      },
+      {
+        title: "Emoji, ses ve müzik",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "FakeNitro", note: "Başkaları bağlantı veya resim görür. Yayın kalitesi: Windows" },
+            { name: "VoiceMessages", note: "Mikrofondan kayıt: Windows" },
+            { name: "CallTimer", note: "Başkalarının süresi: yalnızca Windows" },
+            { name: "VolumeBooster", note: "%200 üstü: yalnızca Windows" },
+            { name: "SpotifyControls" },
+          ] },
+        ],
+      },
+      {
+        title: "DM'ler, sunucular ve pencere",
+        blocks: [
+          { restart: true, plugins: [
+            { name: "PinDMs", note: "Kategorilerle" },
+            { name: "ChannelTabs", note: "[Kanal sekmeleri ve yer imleri](/tr/guides/discord-phoenix-channel-tabs)" },
+            { name: "KeywordNotify" },
+            { name: "ImageZoom", note: "Linux'ta: ayrı bir yakınlaştırma penceresi" },
+            { name: "HideNitroClutter", note: "Neyin gizlendiği sisteme göre değişir" },
+            { name: "CollapsibleUI", note: "Windows ve Linux" },
+          ] },
+        ],
+      },
+      {
+        title: "Eklenti nasıl açılır",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[PhoeCord'u indir](/tr/download), kur ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla aç.",
+            "Discord ayarlarına gir, listenin sonundaki PhoeCord bölümünde **{phoenix-sidebar-plugins}** sayfasını aç.",
+            "Eklentiyi bul ve aç. Dişli simgesi ayarlarını açar.",
+            "Tabloda yeniden başlatma gerektiği yazıyorsa Discord'u sistem tepsisi dahil tamamen kapat ve yeniden aç.",
+          ] },
+          { p: "Aynı anahtarlar PhoeCord penceresindeki **{gui-tab-plugins}** sekmesinde de var. Başka bir moddan mı geliyorsun? [Vencord](/tr/guides/vencord-for-discord-phoenix) ve [BetterDiscord](/tr/guides/betterdiscord-on-discord-phoenix) rehberlerine bak." },
+          { p: "Tablolar bilgisayar içindir. Android'de hangi eklentilerin çalıştığı [Android'de PhoeCord](/tr/guides/phoecord-android) sayfasında, Mac'teki farklar [Mac'te Discord Phoenix](/tr/guides/discord-phoenix-mac) sayfasında." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Eklentiler ücretsiz mi?", a: "Evet. PhoeCord ve onunla gelen eklentiler ücretsizdir." },
+      { q: "Kurulumdan sonra eklentiler açık mı?", a: "Yalnızca birkaçı, örneğin NoTrack. Diğerlerini kendin açarsın." },
+      { q: "Başkalarının eklentilerini kurabilir miyim?", a: "Evet, PhoeCord'un kendi biçimindekileri: katalogdan, dosyadan veya bağlantıdan. Vencord userplugin'leri çalışmaz. Bak: [eklenti yazmak](/tr/wiki/plugin-dev)." },
+    ],
+  },
 ];
