@@ -1,0 +1,12 @@
+menu-zoom-image = Perbesar gambar
+zoom-reset = Reset
+zoom-close = Tutup
+zoom-level = Zoom: { $percent }%
+notice-no-image = Pesan ini tidak memiliki gambar dengan ukuran yang diketahui untuk diperbesar.
+setting-save-zoom-values = Simpan tingkat zoom dan ukuran lensa untuk gambar berikutnya (sampai Discord dimulai ulang)
+setting-invert-scroll = Balik arah roda mouse (gulir ke atas untuk memperbesar)
+setting-nearest-neighbour = Piksel tajam di lensa (tanpa penghalusan)
+setting-square = Lensa persegi
+setting-zoom = Pembesaran lensa (1 sampai 50)
+setting-size = Ukuran lensa dalam piksel (50 sampai 1000)
+setting-zoom-speed = Seberapa jauh satu guliran roda memperbesar (0.1 sampai 5)
