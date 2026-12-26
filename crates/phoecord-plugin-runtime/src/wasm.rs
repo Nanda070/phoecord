@@ -588,6 +588,13 @@ impl wit_host::Host for State {
             _ => None,
         }
     }
+    fn now_ms(&mut self) -> u64 {
+        // No right needed: the time of day says nothing about the user. Answered here, so it also
+        // works before there is a caller to ask.
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |t| t.as_millis() as u64)
+    }
     fn fetch_with(
         &mut self,
         method: String,
