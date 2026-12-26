@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 pub const SLOW_PLUGIN: Duration = Duration::from_millis(5);
 
 /// An event kind for a log line; all-digit route segments (ids) are written as `{id}`.
-fn describe(kind: &EventKind) -> String {
+pub(crate) fn describe(kind: &EventKind) -> String {
     let shape = |route: &str| {
         route
             .split('/')

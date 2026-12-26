@@ -22,6 +22,7 @@
 //! (`js-engine/`), instantiated once per plugin. It is a guest like any other, so the sandbox, the
 //! rights and the limits are those of every WASM package.
 
+use phoecord_core::Val;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 use wasmtime::component::Component;
@@ -210,6 +211,52 @@ pub fn header_to_toml(source: &str) -> Result<String, String> {
 // ---------------------------------------------------------------------------------------------
 
 include!(concat!(env!("OUT_DIR"), "/js_engine.rs"));
+
+/// How many events too big for a `.js` plugin are logged; the rest are left out silently.
+pub(crate) const MAX_LOGGED_BIG: u32 = 20;
+
+/// Whether an event with `payload` fits into a `.js` plugin that may use `memory` bytes: the engine
+/// holds it as the value tree, as JavaScript objects and, when it was changed, as a second tree.
+///
+/// This decides only what is handed over. The memory limit itself stays the guard for everything:
+/// a plugin that holds much of its own is still stopped by it.
+pub(crate) fn fits(payload: &Val, memory: usize) -> bool {
+    // A quarter is left for the engine, the plugin and what the estimate gets wrong.
+    let budget = memory / 4 * 3;
+    let mut used = 0;
+    add_cost(payload, &mut used, budget);
+    used <= budget
+}
+
+/// Adds the bytes `val` takes in the guest, measured on frames of one kind of value each (a change
+/// of the event included; `big_frames_are_left_out` in `tests/js.rs` holds them against the engine).
+fn add_cost(val: &Val, used: &mut usize, budget: usize) {
+    if *used > budget {
+        return;
+    }
+    *used += match val {
+        Val::Null | Val::Bool(_) | Val::Int(-0x7fff_ffff..=0x7fff_ffff) | Val::Float(_) => 140,
+        Val::Int(_) | Val::Big(_) => 270,
+        Val::Str(s) | Val::Atom(s) => 300 + 7 * s.len(),
+        Val::Bin(b) | Val::Charlist(b) => 300 + 8 * b.len(),
+        Val::List(_) | Val::Tuple(_) => 270,
+        Val::Map(_) => 340,
+    };
+    match val {
+        Val::List(items) | Val::Tuple(items) => {
+            for v in items {
+                add_cost(v, used, budget);
+            }
+        }
+        Val::Map(pairs) => {
+            for (k, v) in pairs {
+                add_cost(k, used, budget);
+                add_cost(v, used, budget);
+            }
+        }
+        _ => {}
+    }
+}
 
 /// The component that runs `.js` plugins, compiled at its first use and shared by all of them.
 ///
