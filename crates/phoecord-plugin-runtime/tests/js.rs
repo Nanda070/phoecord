@@ -417,6 +417,91 @@ fn what_cannot_run_says_why() {
 }
 
 /// The compiled engine is kept beside `plugins/`; a damaged file is not run but made again.
+/// What `js::fits` lets through never costs the plugin its life, whatever the frame is made of, and
+/// what it holds back is one line in the log.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
+fn big_frames_are_left_out() {
+    let message = json(
+        r#"{"id":"1200000000000000001","author":{"id":"1300000000000000004","username":"someone",
+        "bot":false},"content":"hey, have you seen https://example.com/some/long/path yet?",
+        "roles":["1","2"],"nick":null,"type":0}"#,
+    );
+    let mut ten = Val::map();
+    for i in 0..10 {
+        ten.set(&format!("k{i}"), Val::Int(i));
+    }
+    let mut one = Val::map();
+    one.set("a", Val::Int(1));
+    let list = |v: &Val, n: usize| Val::List(vec![v.clone(); n]);
+    let keys = |n: usize| {
+        let pair = |i| (Val::Str(format!("k{i}")), Val::Int(1));
+        Val::Map((0..n).map(pair).collect())
+    };
+    type Make<'a> = Box<dyn Fn(usize) -> Val + 'a>;
+    let shapes: Vec<(&str, Make)> = vec![
+        ("messages", Box::new(|n| list(&message, n))),
+        ("ints", Box::new(|n| list(&Val::Int(7), n))),
+        (
+            "bigints",
+            Box::new(|n| list(&Val::Int(1200000000000000001), n)),
+        ),
+        (
+            "ids",
+            Box::new(|n| list(&Val::Str("1200000000000000001".into()), n)),
+        ),
+        ("lists", Box::new(|n| list(&Val::List(vec![]), n))),
+        ("maps", Box::new(|n| list(&Val::map(), n))),
+        ("maps of 1", Box::new(|n| list(&one, n))),
+        ("maps of 10", Box::new(|n| list(&ten, n))),
+        ("keys", Box::new(keys)),
+        ("latin", Box::new(|n| Val::Str("x".repeat(n)))),
+        ("cyrillic", Box::new(|n| Val::Str("ж".repeat(n)))),
+        ("bytes", Box::new(|n| Val::Bin(vec![1; n]))),
+    ];
+    for (name, make) in &shapes {
+        let chain = plugin("event.payload.seen = true; host.log('seen'); return event");
+        let try_n = |n: usize| {
+            let mut host = TestHost::default();
+            let (mut frame, mut d) = (Val::map(), Val::map());
+            d.set("big", make(n));
+            frame.set("d", d);
+            dispatch(&chain, &mut host, &mut frame);
+            assert!(chain.stopped("p").is_none(), "{name} {n}: {:?}", host.logs);
+            assert_eq!(host.logs.len(), 1, "{name} {n}: {:?}", host.logs);
+            if host.logs[0] == "seen" {
+                let seen = frame.get("d").unwrap().get("seen");
+                assert_eq!(seen, Some(&Val::Bool(true)), "{name} {n}");
+                return true;
+            }
+            assert!(
+                host.logs[0].contains("is too big for a .js plugin"),
+                "{:?}",
+                host.logs
+            );
+            false
+        };
+        // The biggest one that is let through, to within 2 %.
+        let (mut fits, mut not) = (1, 2);
+        while try_n(not) {
+            (fits, not) = (not, not * 2);
+        }
+        while not - fits > fits / 50 + 1 {
+            let middle = fits.midpoint(not);
+            if try_n(middle) {
+                fits = middle
+            } else {
+                not = middle
+            }
+        }
+        println!("{name}: {fits}");
+        // And again and again: nothing of it stays behind.
+        for _ in 0..5 {
+            assert!(try_n(fits), "{name}");
+        }
+    }
+}
+
 #[test]
 #[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn nothing_waits_while_the_engine_is_compiled() {

@@ -18,6 +18,7 @@ mod bindings {
 }
 use bindings::{Guest, export, phoecord};
 
+use crate::phoecord::plugin::types::Node;
 use boa_engine::builtins::promise::PromiseState;
 use boa_engine::context::ContextBuilder;
 use boa_engine::context::time::{Clock, JsInstant};
@@ -236,6 +237,23 @@ fn pass() -> Outcome {
     }
 }
 
+/// Whether the payload takes more than about a megabyte while a plugin has it.
+fn is_big(event: &Event) -> bool {
+    let tree = match event {
+        Event::RestRequest(e) => e.body.as_ref(),
+        Event::RestResponse(e) => Some(&e.body),
+        Event::Dispatch(e) => Some(&e.payload),
+        Event::Send(e) => Some(&e.payload),
+        Event::Ui(e) => Some(&e.payload),
+    };
+    let text = |n: &Node| match n {
+        Node::String(s) | Node::Atom(s) => s.len(),
+        Node::Bin(b) | Node::Charlist(b) => b.len(),
+        _ => 0,
+    };
+    tree.is_some_and(|t| t.nodes.len() > 4000 || t.nodes.iter().map(text).sum::<usize>() > 1 << 18)
+}
+
 /// What `onEvent` returned: nothing, the event itself (changed), or `{ drop, reply, changed,
 /// extra }`.
 fn outcome(
@@ -344,7 +362,7 @@ impl Guest for Engine {
             let Some(plugin) = slot.as_mut() else {
                 return pass();
             };
-            plugin.handle(&event).unwrap_or_else(|e| {
+            let answer = plugin.handle(&event).unwrap_or_else(|e| {
                 plugin.errors += 1;
                 if plugin.errors <= MAX_LOGGED_ERRORS {
                     host::log(&format!("error in onEvent: {e}"));
@@ -353,7 +371,13 @@ impl Guest for Engine {
                     host::log("further errors of this plugin are not logged");
                 }
                 pass()
-            })
+            });
+            // The collector counts objects, not the text in them, and would let a second big
+            // event come before the first one's memory is free.
+            if is_big(&event) {
+                boa_engine::gc::force_collect();
+            }
+            answer
         })
     }
 }

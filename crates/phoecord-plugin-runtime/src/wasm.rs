@@ -13,6 +13,7 @@ use phoecord_core::{
     plugin::API_VERSION,
 };
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
@@ -1061,6 +1062,8 @@ pub struct WasmPlugin {
     limits: WasmLimits,
     /// When recent overruns happened.
     overruns: Mutex<VecDeque<Instant>>,
+    /// A `.js` plugin: how many events were too big for it.
+    js_too_big: Option<AtomicU32>,
 }
 
 impl WasmPlugin {
@@ -1117,6 +1120,7 @@ impl WasmPlugin {
         let limits = runtime.limits;
         let rights = setup.rights.clone();
 
+        let js_too_big = js_source.is_some().then(AtomicU32::default);
         let (down_tx, down_rx) = channel();
         let (up_tx, up_rx) = channel();
         let (ready_tx, ready_rx) = channel::<Result<wit::Manifest, String>>();
@@ -1236,6 +1240,7 @@ impl WasmPlugin {
             stopped: OnceLock::new(),
             limits,
             overruns: Mutex::new(VecDeque::new()),
+            js_too_big,
         })
     }
 
@@ -1310,6 +1315,16 @@ impl WasmPlugin {
     }
 }
 
+/// The part of an event that can be big.
+fn payload_of<'a>(event: &'a Event<'_>) -> Option<&'a Val> {
+    match event {
+        Event::RestRequest { body, .. } => body.as_deref(),
+        Event::RestResponse { body, .. } => Some(body),
+        Event::Dispatch { payload, .. } | Event::Send { payload, .. } => Some(payload),
+        _ => None,
+    }
+}
+
 impl Plugin for WasmPlugin {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -1329,6 +1344,19 @@ impl Plugin for WasmPlugin {
         }
         let kind = event.kind();
         if !self.events.matches(&kind) {
+            return Verdict::Pass;
+        }
+        if let Some(count) = &self.js_too_big
+            && let Some(payload) = payload_of(&event)
+            && !crate::js::fits(payload, self.limits.memory)
+        {
+            let before = count.fetch_add(1, Ordering::Relaxed);
+            if before < crate::js::MAX_LOGGED_BIG {
+                host.log(&format!(
+                    "{} is too big for a .js plugin and was not given to it",
+                    crate::describe(&kind)
+                ));
+            }
             return Verdict::Pass;
         }
         let (Some(kind), Some(mut wit_event)) = (kind_to_wit(&kind), event_to_wit(&event)) else {
