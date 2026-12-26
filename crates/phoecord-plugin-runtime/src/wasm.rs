@@ -413,7 +413,7 @@ impl State {
             return Ok(());
         }
         let msg = format!(
-            "this plugin has no `{}` right (add it to `rights` in plugin.toml)",
+            "this plugin has no `{}` right (add it to `rights` in plugin.toml, or to `@rights` in a .js file)",
             right.name()
         );
         if self.serving && !self.refused.contains(&right) {
