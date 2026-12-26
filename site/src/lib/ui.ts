@@ -24,9 +24,14 @@ export function appText(lang: Lang, key: string, value = ""): string {
   return text.replace(/\{\s*\$[\w-]+\s*\}/g, value).trim();
 }
 
-/** `text` with every `{key}` and `{key|value}` replaced by the app's words. */
+/**
+ * `text` with every `{key}` and `{key|value}` replaced by the app's words, and every `{Plugin:key}` by
+ * the words of that plugin's own `.ftl`: its menu entries and settings.
+ */
 export function withAppText(lang: Lang, text: string): string {
-  return text.replace(/\{([a-z][\w-]*)(?:\|([^{}]*))?\}/g, (_m, key: string, value?: string) => appText(lang, key, value));
+  return text
+    .replace(/\{([A-Z]\w*):([a-z][\w-]*)\}/g, (_m, name: string, key: string) => pluginWord(name, key, lang))
+    .replace(/\{([a-z][\w-]*)(?:\|([^{}]*))?\}/g, (_m, key: string, value?: string) => appText(lang, key, value));
 }
 
 const descriptions = new Map<Lang, Map<string, string>>();

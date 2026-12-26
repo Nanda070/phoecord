@@ -4,7 +4,8 @@ import type { Block } from "../richtext.ts";
 export type GuideBlock =
   | Block
   /** Plugins of the same name: what each does (the app's words), its state, and a note. */
-  | { plugins: { name: string; note?: string }[] }
+  // `restart` adds a column saying whether Discord has to be restarted, from the loader's own list.
+  | { plugins: { name: string; note?: string }[]; restart?: true }
   /** Another mod's plugin, and what does its job here. */
   | { matches: { theirs: string; ours: string[]; note?: string }[] };
 
