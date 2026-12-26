@@ -14,6 +14,7 @@ publish = false
 fixtures = []
 
 [dependencies]
+phoecord-android-check = { path = "../phoecord-android-check" }
 phoecord-android-patcher = { path = "../phoecord-android-patcher" }
 base64 = "0.23"
 getrandom = { version = "0.4", features = ["sys_rng"] }
@@ -30,6 +31,7 @@ tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+phoecord-android-check = { path = "../phoecord-android-check", features = ["fixtures"] }
 phoecord-android-patcher = { path = "../phoecord-android-patcher", features = ["fixtures"] }
 
 [lints]
